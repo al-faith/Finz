@@ -1,8 +1,10 @@
-const CACHE_NAME = 'finz-shell-v4';
+const CACHE_NAME = 'finz-shell-v5';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
   '/icons/finz-icon.svg',
+  '/icons/finz-192.png',
+  '/icons/finz-512.png',
 ];
 
 self.addEventListener('install', (event) => {

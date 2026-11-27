@@ -9,6 +9,8 @@
   "background_color": "#f8f7ff",
   "theme_color": "#6258e8",
   "icons": [
-    { "src": "/icons/finz-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "/icons/finz-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/finz-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/finz-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

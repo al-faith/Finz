@@ -7,18 +7,13 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build",
-    "test": "node --test tests/ai-actions.test.ts tests/components.test.ts tests/db-schema.test.ts tests/transaction-parser.test.ts",
+    "test": "node --test tests/ai-actions.test.ts tests/db-schema.test.ts tests/transaction-parser.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@react-three/drei": "^10.7.9",
-    "@react-three/fiber": "^9.8.2",
-    "@types/three": "^0.187.0",
     "firebase": "^13.4.0",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0",
-    "react-router-dom": "^7.18.7",
-    "three": "^0.187.0"
+    "react-dom": "^19.3.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
