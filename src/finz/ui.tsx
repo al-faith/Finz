@@ -14,6 +14,7 @@ export type IconName =
   | 'wallet'
   | 'chart'
   | 'lock'
+  | 'link'
   | 'eye'
   | 'eye-off'
   | 'plus';
@@ -117,6 +118,13 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
         <svg {...common}>
           <rect x="5" y="10" width="14" height="10" rx="2" />
           <path d="M8.5 10V8a3.5 3.5 0 0 1 7 0v2" />
+        </svg>
+      );
+    case 'link':
+      return (
+        <svg {...common}>
+          <path d="M10 13.5a4 4 0 0 0 5.7 0l2.1-2.1a4 4 0 0 0-5.7-5.7L11 6.8" />
+          <path d="M14 10.5a4 4 0 0 0-5.7 0l-2.1 2.1a4 4 0 0 0 5.7 5.7l1.1-1.1" />
         </svg>
       );
     case 'eye':

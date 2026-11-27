@@ -2092,3 +2092,84 @@
     scroll-behavior: auto !important;
   }
 }
+
+.finz-auth {
+  display: grid;
+  gap: 14px;
+}
+
+.finz-auth-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.finz-auth-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--finz-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.finz-auth-form input {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--finz-line);
+  border-radius: 12px;
+  background: #fcfbf8;
+  color: var(--finz-ink);
+}
+
+.finz-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+
+.finz-auth-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.finz-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.finz-account b {
+  display: block;
+}
+
+.finz-account small {
+  display: block;
+  margin-top: 3px;
+  color: var(--finz-muted);
+  overflow-wrap: anywhere;
+}
+
+.finz-form-error,
+.finz-form-note {
+  margin: 12px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.finz-form-error {
+  color: var(--finz-red);
+}
+
+.finz-form-note {
+  color: var(--finz-green-dark);
+}
+
+@media (max-width: 680px) {
+  .finz-auth-form {
+    grid-template-columns: 1fr;
+  }
+}

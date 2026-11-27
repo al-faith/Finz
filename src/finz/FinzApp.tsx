@@ -133,6 +133,7 @@ export default function FinzApp() {
 
   const analysis = useMemo(() => calculateFinancialAnalysis(transactions, 'this_month'), [transactions]);
   const assistantLabel = cloudEnabled ? 'AI Finz aktif' : 'Mode perangkat';
+  const accountName = session?.account?.displayName || session?.account?.email?.split('@')[0] || (session?.account?.isAnonymous ? 'Tamu' : USER_NAME);
 
   return (
     <div className="finz">
@@ -163,9 +164,9 @@ export default function FinzApp() {
 
         <div className="finz-nav-bottom">
           <div className="finz-nav-user">
-            <span>{USER_NAME.slice(0, 1)}</span>
+            <span>{accountName.slice(0, 1).toUpperCase()}</span>
             <div>
-              <b>{USER_NAME}</b>
+              <b>{accountName}</b>
               <small>{assistantLabel}</small>
             </div>
           </div>
@@ -212,7 +213,13 @@ export default function FinzApp() {
           ) : view === 'transaksi' ? (
             <TransactionsView transactions={transactions} onCreate={createManualTransaction} onDelete={deleteTransaction} onNavigate={setView} />
           ) : (
-            <SettingsView cloudEnabled={cloudEnabled} statusMessage={session?.statusMessage ?? ''} />
+            <SettingsView
+              cloudEnabled={cloudEnabled}
+              statusMessage={session?.statusMessage ?? ''}
+              account={session?.account ?? null}
+              auth={session?.auth ?? null}
+              onToast={setToast}
+            />
           )}
         </main>
       </div>

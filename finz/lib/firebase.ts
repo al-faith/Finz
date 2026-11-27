@@ -1,9 +1,30 @@
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken, type AppCheck } from 'firebase/app-check';
-import { getAuth, signInAnonymously } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
+  getAuth,
+  linkWithCredential,
+  linkWithPopup,
+  sendPasswordResetEmail,
+  signInAnonymously,
+  signInWithCredential,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type Auth,
+  type AuthCredential,
+  type User,
+  type UserCredential,
+} from 'firebase/auth';
 import { doc, getDoc, getFirestore, setDoc, type Firestore } from 'firebase/firestore';
 import { createLocalFinzResponder, type FinzAgentResponse, type FinzResponder } from './ai-agent.ts';
-import { createFinzStorage, LocalStorageFinzAdapter, type FinzStorageState } from './storage.ts';
+import {
+  createFinzStorage,
+  FINZ_STORAGE_VERSION,
+  LocalStorageFinzAdapter,
+  type FinzStorageState,
+} from './storage.ts';
 
 type RuntimeEnv = Record<string, string | boolean | undefined>;
 
@@ -11,12 +32,31 @@ let appCheckInstance: AppCheck | undefined;
 
 export type FinzCloudMode = 'cloud' | 'local';
 
+export interface FinzAccount {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  isAnonymous: boolean;
+}
+
+export interface FinzAuthActions {
+  account: FinzAccount;
+  linkEmail(email: string, password: string): Promise<void>;
+  linkGoogle(): Promise<void>;
+  signInEmail(email: string, password: string): Promise<void>;
+  signInGoogle(): Promise<void>;
+  resetPassword(email: string): Promise<void>;
+  signOut(): Promise<void>;
+}
+
 export interface FinzCloudSession {
   storage: LocalStorageFinzAdapter;
   userId: string;
   assistant: FinzResponder;
   mode: FinzCloudMode;
   statusMessage: string;
+  account: FinzAccount | null;
+  auth: FinzAuthActions | null;
 }
 
 function environment(): RuntimeEnv {
@@ -56,6 +96,10 @@ function enableAppCheck(app: FirebaseApp): void {
   if (appCheckInstance) return;
   const siteKey = value('VITE_RECAPTCHA_SITE_KEY');
   if (!siteKey) return;
+  const debugToken = value('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN');
+  if (debugToken) {
+    (globalThis as typeof globalThis & { FIREBASE_APPCHECK_DEBUG_TOKEN?: string }).FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+  }
   appCheckInstance = initializeAppCheck(app, {
     provider: new ReCaptchaV3Provider(siteKey),
     isTokenAutoRefreshEnabled: true,
@@ -74,6 +118,41 @@ function assignStateToUser(state: FinzStorageState, userId: string): FinzStorage
     goals: state.goals.map((item) => ({ ...item, userId })),
     chatLogs: state.chatLogs.map((item) => ({ ...item, userId })),
     aiActionLog: state.aiActionLog.map((item) => ({ ...item, userId })),
+  };
+}
+
+function emptyState(): FinzStorageState {
+  return { version: FINZ_STORAGE_VERSION, transactions: [], categories: [], goals: [], chatLogs: [], aiActionLog: [] };
+}
+
+function accountFromUser(user: User): FinzAccount {
+  return {
+    uid: user.uid,
+    email: user.email,
+    displayName: user.displayName,
+    isAnonymous: user.isAnonymous,
+  };
+}
+
+function mergeUnique<T>(current: T[], incoming: T[], key: (item: T) => string | number): T[] {
+  const merged = new Map<string | number, T>();
+  for (const item of current) merged.set(key(item), item);
+  for (const item of incoming) {
+    const itemKey = key(item);
+    if (!merged.has(itemKey)) merged.set(itemKey, item);
+  }
+  return [...merged.values()];
+}
+
+function mergeStates(current: FinzStorageState, incoming: FinzStorageState, userId: string): FinzStorageState {
+  const owned = assignStateToUser(incoming, userId);
+  return {
+    version: FINZ_STORAGE_VERSION,
+    transactions: mergeUnique(current.transactions, owned.transactions, (item) => item.id),
+    categories: mergeUnique(current.categories, owned.categories, (item) => item.name),
+    goals: mergeUnique(current.goals, owned.goals, (item) => item.id),
+    chatLogs: mergeUnique(current.chatLogs, owned.chatLogs, (item) => item.id).slice(-500),
+    aiActionLog: mergeUnique(current.aiActionLog, owned.aiActionLog, (item) => item.id).slice(0, 100),
   };
 }
 
@@ -103,6 +182,16 @@ class FirebaseSyncedStorage extends LocalStorageFinzAdapter {
     // connection, make that single-device state belong to the authenticated Firebase user.
     await this.replaceState(assignStateToUser(await this.getState(), this.userId));
     await this.persist();
+  }
+
+  async mergeState(incoming: FinzStorageState): Promise<void> {
+    const current = await this.getState();
+    await this.replaceState(mergeStates(current, incoming, this.userId));
+    await this.persist();
+  }
+
+  async clearLocal(): Promise<void> {
+    await this.replaceState(emptyState());
   }
 
   private async persist(): Promise<void> {
@@ -186,6 +275,77 @@ class FirebaseSyncedStorage extends LocalStorageFinzAdapter {
   }
 }
 
+async function mergeLocalStateIntoUser(app: FirebaseApp, state: FinzStorageState, uid: string): Promise<void> {
+  const target = new FirebaseSyncedStorage(getFirestore(app), uid);
+  await target.hydrate();
+  await target.mergeState(state);
+}
+
+function authErrorCode(error: unknown): string {
+  return typeof error === 'object' && error && 'code' in error ? String((error as { code?: unknown }).code) : '';
+}
+
+function reloadAfterAuth(): void {
+  window.location.reload();
+}
+
+function createAuthActions(app: FirebaseApp, auth: Auth, storage: FirebaseSyncedStorage, user: User): FinzAuthActions {
+  const rememberLocalState = async (): Promise<FinzStorageState | null> => (auth.currentUser?.isAnonymous ? storage.getState() : null);
+
+  return {
+    account: accountFromUser(user),
+    async linkEmail(email, password) {
+      const current = auth.currentUser;
+      if (!current) throw new Error('Sesi Firebase tidak tersedia.');
+      try {
+        await linkWithCredential(current, EmailAuthProvider.credential(email.trim(), password));
+      } catch (error) {
+        const code = authErrorCode(error);
+        if (code !== 'auth/email-already-in-use' && code !== 'auth/credential-already-in-use') throw error;
+        const local = await rememberLocalState();
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+        if (local) await mergeLocalStateIntoUser(app, local, auth.currentUser!.uid);
+      }
+      reloadAfterAuth();
+    },
+    async linkGoogle() {
+      const current = auth.currentUser;
+      if (!current) throw new Error('Sesi Firebase tidak tersedia.');
+      try {
+        await linkWithPopup(current, new GoogleAuthProvider());
+      } catch (error) {
+        const code = authErrorCode(error);
+        const credential = (error as { credential?: AuthCredential }).credential;
+        if (code !== 'auth/credential-already-in-use' || !credential) throw error;
+        const local = await rememberLocalState();
+        await signInWithCredential(auth, credential);
+        if (local) await mergeLocalStateIntoUser(app, local, auth.currentUser!.uid);
+      }
+      reloadAfterAuth();
+    },
+    async signInEmail(email, password) {
+      const local = await rememberLocalState();
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (local) await mergeLocalStateIntoUser(app, local, auth.currentUser!.uid);
+      reloadAfterAuth();
+    },
+    async signInGoogle() {
+      const local = await rememberLocalState();
+      const result = await signInWithPopup(auth, new GoogleAuthProvider());
+      if (local) await mergeLocalStateIntoUser(app, local, result.user.uid);
+      reloadAfterAuth();
+    },
+    async resetPassword(email) {
+      await sendPasswordResetEmail(auth, email.trim());
+    },
+    async signOut() {
+      await storage.clearLocal();
+      await signOut(auth);
+      reloadAfterAuth();
+    },
+  };
+}
+
 function localSession(message: string): FinzCloudSession {
   return {
     storage: createFinzStorage(),
@@ -193,6 +353,8 @@ function localSession(message: string): FinzCloudSession {
     assistant: createLocalFinzResponder(),
     mode: 'local',
     statusMessage: message,
+    account: null,
+    auth: null,
   };
 }
 
@@ -216,6 +378,8 @@ export async function createFinzCloudSession(): Promise<FinzCloudSession> {
     const userId = credential.user.uid;
     const storage = new FirebaseSyncedStorage(getFirestore(app), userId);
     await storage.hydrate();
+    const account = accountFromUser(credential.user);
+    const authActions = createAuthActions(app, auth, storage, credential.user);
 
     const endpoint = value('VITE_FINZ_AI_ENDPOINT');
     const fallback = createLocalFinzResponder();
@@ -251,7 +415,7 @@ export async function createFinzCloudSession(): Promise<FinzCloudSession> {
     const statusMessage = endpoint
       ? 'Tersinkron aman ke akun Finz di perangkat ini.'
       : 'Sinkronisasi aktif; endpoint AI cloud belum diatur.';
-    return { storage, userId, assistant, mode: 'cloud', statusMessage };
+    return { storage, userId, assistant, mode: 'cloud', statusMessage, account, auth: authActions };
   } catch (error) {
     console.warn('Firebase Finz belum bisa dihubungkan.', error);
     return localSession('Koneksi cloud belum tersedia. Data baru tetap aman di perangkat ini.');

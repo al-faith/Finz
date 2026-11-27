@@ -49,7 +49,7 @@ VITE_FIREBASE_APP_ID=
 - [ ] Aktifkan **Google** dan pilih support email.
 - [ ] Tambahkan domain Hosting nanti ke **Authorized domains** jika diminta.
 
-Catatan: kode saat ini masih memakai anonymous auth. Alur `linkWithCredential` untuk Email/Google adalah milestone berikutnya.
+Catatan: kode sudah menyediakan alur tautkan akun (`linkWithCredential`) dan masuk akun lama. Jika email/Google sudah terdaftar, data tamu perangkat akan digabung ke akun tersebut setelah kredensial diverifikasi.
 
 ## 3. Buat Firestore
 
@@ -71,6 +71,12 @@ VITE_RECAPTCHA_SITE_KEY=
 ```
 
 - [ ] Untuk development lokal, buka **App Check** > **Debug tokens**, buat token, lalu daftarkan token tersebut.
+- [ ] Isi token debug ke `.env.local` hanya untuk lokal:
+
+```dotenv
+VITE_FIREBASE_APPCHECK_DEBUG_TOKEN=token-debug-dari-firebase
+```
+
 - [ ] Setelah aplikasi berjalan stabil, aktifkan enforcement untuk **Cloud Firestore**.
 
 Jangan enforce App Check sebelum aplikasi client berhasil mengirim token, karena semua pembacaan/penulisan Firestore akan ditolak.
