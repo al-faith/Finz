@@ -1,0 +1,14 @@
+{
+  "name": "Finz - Asisten Keuangan Pribadi",
+  "short_name": "Finz",
+  "description": "Catat pemasukan dan pengeluaran lewat chat, lihat tabel dan grafik, serta atur anggaran bersama Finz.",
+  "lang": "id-ID",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f7ff",
+  "theme_color": "#6258e8",
+  "icons": [
+    { "src": "/icons/finz-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
