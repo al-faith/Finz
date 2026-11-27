@@ -1,0 +1,9 @@
+name = "finz-ai"
+main = "src/index.js"
+compatibility_date = "2026-11-28"
+workers_dev = true
+
+[vars]
+FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+GEMINI_MODEL = "gemini-2.5-flash"
+ALLOWED_ORIGINS = "http://localhost:5173"

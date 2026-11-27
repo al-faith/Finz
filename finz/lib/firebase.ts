@@ -1,11 +1,13 @@
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken, type AppCheck } from 'firebase/app-check';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { doc, getDoc, getFirestore, setDoc, type Firestore } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { createLocalFinzResponder, type FinzAgentRequest, type FinzAgentResponse, type FinzResponder } from './ai-agent.ts';
+import { createLocalFinzResponder, type FinzAgentResponse, type FinzResponder } from './ai-agent.ts';
 import { createFinzStorage, LocalStorageFinzAdapter, type FinzStorageState } from './storage.ts';
 
 type RuntimeEnv = Record<string, string | boolean | undefined>;
+
+let appCheckInstance: AppCheck | undefined;
 
 export type FinzCloudMode = 'cloud' | 'local';
 
@@ -26,7 +28,7 @@ function value(name: string): string | undefined {
   return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : undefined;
 }
 
-/** Firebase web settings are public identifiers, unlike the Gemini key which stays in Cloud Functions. */
+/** Firebase web settings are public identifiers, unlike the Gemini key which stays in Cloudflare. */
 export function readFirebaseOptions(): FirebaseOptions | null {
   const apiKey = value('VITE_FIREBASE_API_KEY');
   const authDomain = value('VITE_FIREBASE_AUTH_DOMAIN');
@@ -48,6 +50,16 @@ export function readFirebaseOptions(): FirebaseOptions | null {
 
 function firebaseApp(options: FirebaseOptions): FirebaseApp {
   return getApps().length ? getApp() : initializeApp(options);
+}
+
+function enableAppCheck(app: FirebaseApp): void {
+  if (appCheckInstance) return;
+  const siteKey = value('VITE_RECAPTCHA_SITE_KEY');
+  if (!siteKey) return;
+  appCheckInstance = initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(siteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
 }
 
 function cloudSafeState(state: FinzStorageState): FinzStorageState {
@@ -189,8 +201,8 @@ function isAgentResponse(value: unknown): value is FinzAgentResponse {
 }
 
 /**
- * Uses Firebase anonymous auth + Firestore for a private cloud document and a callable
- * Cloud Function for AI. When Firebase is not configured, Finz remains usable locally.
+ * Uses Firebase anonymous auth + Firestore for a private cloud document and a
+ * Cloudflare Worker for AI. When Firebase is not configured, Finz remains usable locally.
  */
 export async function createFinzCloudSession(): Promise<FinzCloudSession> {
   const options = readFirebaseOptions();
@@ -198,21 +210,37 @@ export async function createFinzCloudSession(): Promise<FinzCloudSession> {
 
   try {
     const app = firebaseApp(options);
+    enableAppCheck(app);
     const auth = getAuth(app);
     const credential = auth.currentUser ? { user: auth.currentUser } : await signInAnonymously(auth);
     const userId = credential.user.uid;
     const storage = new FirebaseSyncedStorage(getFirestore(app), userId);
     await storage.hydrate();
 
-    const region = value('VITE_FIREBASE_FUNCTIONS_REGION') ?? 'asia-southeast2';
-    const askFinz = httpsCallable<Pick<FinzAgentRequest, 'message' | 'financialContext' | 'conversation'>, FinzAgentResponse>(getFunctions(app, region), 'finzAssistant', { timeout: 60_000 });
+    const endpoint = value('VITE_FINZ_AI_ENDPOINT');
     const fallback = createLocalFinzResponder();
     const assistant: FinzResponder = {
       async respond(request) {
+        if (!endpoint) return fallback.respond(request);
         try {
-          const result = await askFinz({ message: request.message, financialContext: request.financialContext, conversation: request.conversation });
-          if (!isAgentResponse(result.data)) throw new Error('Respons AI Finz tidak valid');
-          return result.data;
+          const token = await (auth.currentUser ?? credential.user).getIdToken();
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          };
+          if (appCheckInstance) {
+            const appCheckToken = await getAppCheckToken(appCheckInstance, false).then((result) => result.token).catch(() => undefined);
+            if (appCheckToken) headers['X-Firebase-AppCheck'] = appCheckToken;
+          }
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ message: request.message, financialContext: request.financialContext, conversation: request.conversation }),
+          });
+          if (!response.ok) throw new Error(`Finz AI Worker failed with ${response.status}`);
+          const data: unknown = await response.json();
+          if (!isAgentResponse(data)) throw new Error('Respons AI Finz tidak valid');
+          return data;
         } catch (error) {
           console.warn('AI cloud Finz belum tersedia; memakai bantuan perangkat.', error);
           return fallback.respond(request);
@@ -220,7 +248,10 @@ export async function createFinzCloudSession(): Promise<FinzCloudSession> {
       },
     };
 
-    return { storage, userId, assistant, mode: 'cloud', statusMessage: 'Tersinkron aman ke akun Finz di perangkat ini.' };
+    const statusMessage = endpoint
+      ? 'Tersinkron aman ke akun Finz di perangkat ini.'
+      : 'Sinkronisasi aktif; endpoint AI cloud belum diatur.';
+    return { storage, userId, assistant, mode: 'cloud', statusMessage };
   } catch (error) {
     console.warn('Firebase Finz belum bisa dihubungkan.', error);
     return localSession('Koneksi cloud belum tersedia. Data baru tetap aman di perangkat ini.');

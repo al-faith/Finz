@@ -37,7 +37,7 @@ const TITLES: Record<ViewId, string> = {
 
 export default function FinzApp() {
   const deviceStorage = useMemo(() => createFinzStorage(), []);
-  // Offline parser only; language-model calls always go through Cloud Functions.
+  // Offline parser only; language-model calls always go through the Cloudflare Worker.
   const deviceAssistant = useMemo(() => createLocalFinzResponder(), []);
   const [session, setSession] = useState<FinzCloudSession | null>(null);
   const [view, setView] = useState<ViewId>('beranda');
