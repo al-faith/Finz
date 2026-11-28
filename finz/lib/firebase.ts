@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider, getToken as getAppCheckToken, type AppCheck } from 'firebase/app-check';
 import {
+  connectAuthEmulator,
   EmailAuthProvider,
   GoogleAuthProvider,
   getAuth,
@@ -17,8 +18,19 @@ import {
   type User,
   type UserCredential,
 } from 'firebase/auth';
-import { doc, getDoc, getFirestore, setDoc, type Firestore } from 'firebase/firestore';
+import {
+  connectFirestoreEmulator,
+  doc,
+  getDoc,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  setDoc,
+  type Firestore,
+} from 'firebase/firestore';
 import { createLocalFinzResponder, type FinzAgentResponse, type FinzResponder } from './ai-agent.ts';
+import { createFirestoreFinzDataStore } from './data/firestore-store.ts';
 import {
   createFinzStorage,
   FINZ_STORAGE_VERSION,
@@ -29,6 +41,9 @@ import {
 type RuntimeEnv = Record<string, string | boolean | undefined>;
 
 let appCheckInstance: AppCheck | undefined;
+let firestoreInstance: Firestore | undefined;
+let firestoreEmulatorConnected = false;
+let authEmulatorConnected = false;
 
 export type FinzCloudMode = 'cloud' | 'local';
 
@@ -68,6 +83,37 @@ function value(name: string): string | undefined {
   return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : undefined;
 }
 
+function emulatorEnabled(): boolean {
+  return value('VITE_USE_FIREBASE_EMULATOR') === 'true';
+}
+
+function emulatorHost(): string {
+  return value('VITE_FIREBASE_EMULATOR_HOST') ?? '127.0.0.1';
+}
+
+/** Firestore persistence keeps writes available while offline and syncs them later. */
+export function getFinzFirestore(app: FirebaseApp): Firestore {
+  if (firestoreInstance) return firestoreInstance;
+  try {
+    firestoreInstance = initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch {
+    firestoreInstance = getFirestore(app);
+  }
+  if (emulatorEnabled() && !firestoreEmulatorConnected) {
+    connectFirestoreEmulator(firestoreInstance, emulatorHost(), 8080);
+    firestoreEmulatorConnected = true;
+  }
+  return firestoreInstance;
+}
+
+function connectAuthEmulatorIfNeeded(auth: Auth): void {
+  if (!emulatorEnabled() || authEmulatorConnected) return;
+  connectAuthEmulator(auth, `http://${emulatorHost()}:9099`, { disableWarnings: true });
+  authEmulatorConnected = true;
+}
+
 /** Firebase web settings are public identifiers, unlike the Gemini key which stays in Cloudflare. */
 export function readFirebaseOptions(): FirebaseOptions | null {
   const apiKey = value('VITE_FIREBASE_API_KEY');
@@ -93,7 +139,7 @@ function firebaseApp(options: FirebaseOptions): FirebaseApp {
 }
 
 function enableAppCheck(app: FirebaseApp): void {
-  if (appCheckInstance) return;
+  if (appCheckInstance || emulatorEnabled()) return;
   const siteKey = value('VITE_RECAPTCHA_SITE_KEY');
   if (!siteKey) return;
   const debugToken = value('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN');
@@ -276,7 +322,7 @@ class FirebaseSyncedStorage extends LocalStorageFinzAdapter {
 }
 
 async function mergeLocalStateIntoUser(app: FirebaseApp, state: FinzStorageState, uid: string): Promise<void> {
-  const target = new FirebaseSyncedStorage(getFirestore(app), uid);
+  const target = new FirebaseSyncedStorage(getFinzFirestore(app), uid);
   await target.hydrate();
   await target.mergeState(state);
 }
@@ -374,10 +420,17 @@ export async function createFinzCloudSession(): Promise<FinzCloudSession> {
     const app = firebaseApp(options);
     enableAppCheck(app);
     const auth = getAuth(app);
+    connectAuthEmulatorIfNeeded(auth);
     const credential = auth.currentUser ? { user: auth.currentUser } : await signInAnonymously(auth);
     const userId = credential.user.uid;
-    const storage = new FirebaseSyncedStorage(getFirestore(app), userId);
+    const database = getFinzFirestore(app);
+    const storage = new FirebaseSyncedStorage(database, userId);
     await storage.hydrate();
+    try {
+      await createFirestoreFinzDataStore(database).ensureBootstrap(userId, credential.user.displayName);
+    } catch (error) {
+      console.warn('Bootstrap koleksi Finz belum bisa dijalankan. Pastikan Firestore Rules sudah dideploy.', error);
+    }
     const account = accountFromUser(credential.user);
     const authActions = createAuthActions(app, auth, storage, credential.user);
 

@@ -1,35 +1,35 @@
 # Finz Data Model v2
 
-Status: desain untuk migrasi. Belum diimplementasikan.
+Status: diimplementasikan untuk backend dan seed. UI masih memakai dokumen kompatibilitas lama sampai milestone berikutnya.
 
 ## Prinsip
 
-- Semua nominal memakai integer rupiah. Tidak ada float.
-- Saldo tidak disimpan sebagai angka tunggal yang bisa drift; saldo dihitung dari `openingBalance` + mutasi.
-- Transfer bukan pemasukan atau pengeluaran. Transfer hanya memindahkan saldo antar dompet.
-- ID baru memakai UUID string dari client. ID numerik lama disimpan sebagai `legacyId` selama migrasi.
-- AI menulis ke model yang sama dengan input manual. AI tidak punya tabel terpisah.
-- Audit log AI bersifat append-only.
-- Recurring dan utang-piutang disiapkan di skema, tetapi fiturnya fase 2.
+- Semua nominal integer rupiah. Tidak ada float.
+- Saldo dihitung dari `openingBalance` + mutasi. Tidak ada saldo tunggal yang disimpan.
+- Transfer bukan pemasukan atau pengeluaran.
+- ID dokumen baru memakai ID Firestore. Seed memakai ID deterministik `${uid}_...`.
+- AI menulis ke koleksi yang sama dengan input manual.
+- `ai_action_log` append-only.
 
 ## Struktur Firestore
 
+Semua koleksi berada di root. Setiap dokumen memiliki `userId`, kecuali `profiles/{uid}`.
+
 ```text
-users/{uid}
-  profile
-  wallets/{walletId}
-  categories/{categoryId}
-  transactions/{transactionId}
-  budgets/{budgetId}
-  goals/{goalId}
-  ai_action_log/{actionId}
-  chat_logs/{logId}
-  recurring_rules/{ruleId}     fase 2
-  debts/{debtId}               fase 2
-  app/finz                     dokumen lama, hanya untuk migrasi
+profiles/{uid}
+wallets/{walletId}
+categories/{categoryId}
+transactions/{transactionId}
+budgets/{budgetId}
+goals/{goalId}
+recurring_rules/{ruleId}
+debts/{debtId}
+ai_memory/{memoryId}
+ai_action_log/{actionId}
+chat_logs/{chatId}
 ```
 
-Setiap dokumen memiliki `userId` untuk validasi rules. Semua tanggal memakai ISO 8601 UTC, sedangkan tanggal transaksi memakai `YYYY-MM-DD` lokal pengguna.
+Dokumen lama `users/{uid}/app/finz` dipertahankan sementara untuk UI lama. Hapus setelah migrasi UI selesai.
 
 ## Entitas
 
@@ -67,7 +67,7 @@ interface Wallet {
 }
 ```
 
-MVP hanya menampilkan `cash`, `bank`, dan `ewallet`. `credit` dan `investment` disiapkan untuk fase berikutnya.
+MVP menampilkan `cash`, `bank`, dan `ewallet`.
 
 ### Category
 
@@ -86,26 +86,28 @@ interface Category {
 }
 ```
 
-Kategori default Indonesia dibuat saat onboarding. Kategori custom sederhana cukup nama, tipe, ikon, dan warna. Kategori yang sudah dipakai transaksi tidak boleh dihapus permanen; gunakan `archived`.
+Default Indonesia: Makan & Minum, Transportasi, Belanja, Hiburan, Tagihan, Gaji, Penghasilan lain, Lainnya.
 
 ### Transaction
 
 ```ts
-type TransactionKind = 'income' | 'expense' | 'transfer';
+type TransactionType = 'income' | 'expense' | 'transfer';
+type TransactionSource = 'manual' | 'ai' | 'recurring' | 'import';
+type PaymentMethod = 'QRIS' | 'Cash' | 'Transfer' | 'Debit' | 'OVO' | 'Lainnya';
 
 interface Transaction {
   id: string;
   userId: string;
-  kind: TransactionKind;
-  occurredAt: string;
-  description: string;
+  type: TransactionType;
   amount: number;
   walletId: string;
   toWalletId: string | null;
   categoryId: string | null;
-  payment: 'QRIS' | 'Cash' | 'Transfer' | 'Debit' | 'OVO' | 'Lainnya';
   note: string | null;
-  source: 'manual' | 'ai' | 'recurring' | 'import';
+  date: string;
+  source: TransactionSource;
+  description: string;
+  payment: PaymentMethod;
   legacyId: number | null;
   createdAt: string;
   updatedAt: string;
@@ -114,11 +116,9 @@ interface Transaction {
 
 Aturan:
 
-- `income`: `toWalletId = null`, `categoryId` wajib.
-- `expense`: `toWalletId = null`, `categoryId` wajib.
-- `transfer`: `walletId` sumber, `toWalletId` tujuan, `categoryId = null`, `amount > 0`, `walletId != toWalletId`.
-- Transfer tidak masuk laporan pemasukan/pengeluaran, hanya mutasi saldo.
-- Transaksi bertanggal masa depan tidak dihitung ke saldo tersedia.
+- `income` dan `expense`: `categoryId` wajib, `toWalletId` null.
+- `transfer`: `walletId` sumber, `toWalletId` tujuan, `categoryId` null, dompet berbeda.
+- Tanggal masa depan tidak dihitung ke saldo tersedia.
 
 ### Budget
 
@@ -133,7 +133,7 @@ interface Budget {
 }
 ```
 
-Satu budget per kategori. Budget lama dari `CategoryRecord.monthlyBudgetLimit` dimigrasikan ke sini. Untuk periode per bulan yang berbeda, tambahkan `period` nanti tanpa mengubah transaksi.
+Satu budget per kategori. Budget tidak mengurangi saldo; hanya batas pengeluaran.
 
 ### Goal
 
@@ -151,63 +151,18 @@ interface Goal {
 }
 ```
 
-Kontribusi goal belum menjadi transaksi pada MVP. Fase berikutnya bisa menambahkan `goal_contributions` agar riwayat setoran tidak hilang.
-
-### AI Action Log
-
-```ts
-interface AiActionLog {
-  id: string;
-  userId: string;
-  entity: 'transaction' | 'wallet' | 'category' | 'budget' | 'goal';
-  operation: 'create' | 'update' | 'delete' | 'transfer';
-  summary: string;
-  before: unknown[];
-  after: unknown[];
-  createdAt: string;
-  expiresAt: string;
-  kind: 'apply' | 'undo';
-  originActionId: string | null;
-}
-```
-
-Aturan:
-
-- Dokumen hanya boleh dibuat. Tidak boleh `update` atau `delete`.
-- Undo tidak mengubah dokumen lama. Undo membuat dokumen baru dengan `kind = 'undo'` dan `originActionId`.
-- Tombol Urungkan hanya muncul jika `expiresAt > now` dan data target belum berubah.
-- Status efektif dihitung dari ada/tidaknya entri undo terbaru.
-- `expiresAt` = `createdAt + 30 hari`.
-- Untuk beta, pembersihan dokumen lama bisa memakai TTL Firestore atau dibiarkan; kebijakan final ditentukan sebelum publik.
-
-### Chat Log
-
-```ts
-interface ChatLog {
-  id: string;
-  userId: string;
-  sender: 'user' | 'ai';
-  messageText: string;
-  attachedWidgetType: 'none' | 'table' | 'chart' | 'transaction_card';
-  widgetPayload: unknown | null;
-  createdAt: string;
-}
-```
-
-Riwayat chat dipisah dari transaksi agar dokumen transaksi tetap kecil.
-
-### Recurring Rule — fase 2
+### Recurring Rule
 
 ```ts
 interface RecurringRule {
   id: string;
   userId: string;
   description: string;
-  kind: 'income' | 'expense';
+  type: 'income' | 'expense';
   amount: number;
   walletId: string;
   categoryId: string;
-  payment: string;
+  payment: PaymentMethod;
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
   interval: number;
   nextRunAt: string;
@@ -217,7 +172,9 @@ interface RecurringRule {
 }
 ```
 
-### Debt — fase 2
+Fitur eksekusi otomatis belum aktif karena tidak ada Cloud Functions. Rule disiapkan untuk fase 2.
+
+### Debt
 
 ```ts
 interface Debt {
@@ -235,82 +192,112 @@ interface Debt {
 }
 ```
 
-## Index yang dibutuhkan
+### AI Memory
 
-- `transactions`: `userId + occurredAt desc`
-- `transactions`: `userId + walletId + occurredAt desc`
-- `transactions`: `userId + categoryId + occurredAt desc`
-- `budgets`: `userId + categoryId`
-- `goals`: `userId + status`
-- `ai_action_log`: `userId + createdAt desc`
-- `chat_logs`: `userId + createdAt desc`
-
-## Aturan Firestore
-
-```text
-match /users/{uid}/{document=**} {
-  allow read: if request.auth != null && request.auth.uid == uid;
-}
-
-match /users/{uid}/ai_action_log/{actionId} {
-  allow read: if request.auth != null && request.auth.uid == uid;
-  allow create: if request.auth != null
-    && request.auth.uid == uid
-    && request.resource.data.userId == uid
-    && request.resource.data.kind in ['apply', 'undo'];
-  allow update, delete: if false;
+```ts
+interface AiMemory {
+  id: string;
+  userId: string;
+  kind: 'preference' | 'summary';
+  key: string;
+  value: string;
+  createdAt: string;
+  updatedAt: string;
 }
 ```
 
-Dokumen lama `app/finz` boleh dibaca dan dihapus saat migrasi, lalu aksesnya ditutup setelah semua pengguna dimigrasikan.
+Hanya ringkasan dan preferensi. Bukan salinan seluruh data mentah.
+
+### AI Action Log
+
+```ts
+interface AiActionLog {
+  id: string;
+  userId: string;
+  entity: 'transaction' | 'wallet' | 'category' | 'budget' | 'goal' | 'recurring_rule' | 'debt';
+  operation: 'create' | 'update' | 'delete' | 'transfer';
+  summary: string;
+  before: Array<Record<string, unknown>>;
+  after: Array<Record<string, unknown>>;
+  kind: 'apply' | 'undo';
+  originActionId: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+```
+
+- Create-only. Tidak boleh update atau delete.
+- Undo adalah dokumen baru dengan `kind: 'undo'`.
+- `expiresAt` = `createdAt + 30 hari`.
+- Tombol undo harus memeriksa `expiresAt` dan apakah data target sudah berubah.
+
+### Chat Log
+
+```ts
+interface ChatLog {
+  id: string;
+  userId: string;
+  sender: 'user' | 'ai';
+  messageText: string;
+  attachedWidgetType: 'none' | 'table' | 'chart' | 'transaction_card';
+  widgetPayload: Record<string, unknown> | null;
+  createdAt: string;
+}
+```
+
+Log bisa dihapus user. Tidak ada update.
+
+## Index
+
+`firestore.indexes.json` menyiapkan index untuk:
+
+- transaksi per user dan tanggal
+- transaksi per dompet dan tanggal
+- transaksi per kategori dan tanggal
+- budget per kategori
+- goal per status
+- recurring rule aktif dan jadwal
+- utang per status dan jatuh tempo
+- memori AI per jenis
+- audit AI dan chat per waktu
 
 ## Perhitungan
 
 ```text
 walletBalance = openingBalance
-  + sum(income ke wallet)
-  - sum(expense dari wallet)
-  - sum(transfer keluar)
-  + sum(transfer masuk)
+  + income ke wallet
+  - expense dari wallet
+  - transfer keluar
+  + transfer masuk
 
-totalBalance = sum(walletBalance, hanya transaksi <= hari ini)
+totalBalance = jumlah walletBalance, hanya transaksi <= hari ini
 
-averageDailyExpense = expense periode / hari yang sudah berjalan
-projectedMonthlyExpense = averageDailyExpense * jumlah hari bulan itu
+averageDailyExpense = expense bulan ini / hari berjalan
+projectedMonthlyExpense = averageDailyExpense * jumlah hari bulan ini
+remainingBudget = max(0, monthlyLimit - expense kategori)
+safeSpendable = max(0, saldo tersedia - total sisa budget)
 ```
 
-Aturan tambahan:
+Implementasi ada di `finz/lib/data/money.ts` dan diuji di `tests/money.test.ts`.
 
-- Transfer tidak masuk `income`, `expense`, atau `savingsRate`.
-- Tanggal masa depan tidak masuk saldo tersedia.
-- Hari yang dipakai untuk rata-rata adalah hari berjalan, bukan total hari satu bulan.
-- `safeSpendableAmount` minimal memperhitungkan saldo tersedia dan sisa anggaran; formula final perlu test kasus.
-- AI context mengirim dompet, saldo tiap dompet, kategori, budget, goal, dan transaksi terbaru.
+## Security Rules
 
-## Migrasi dari state v1
+- Semua akses harus login.
+- Baca dan tulis hanya dokumen dengan `userId == request.auth.uid`.
+- `profiles/{uid}` hanya untuk UID tersebut.
+- Validasi tipe, enum, tanggal, integer positif, field wajib, dan aturan transfer.
+- `ai_action_log`: `create` saja; `update` dan `delete` selalu false.
+- `chat_logs`: create, read, delete; tanpa update.
+- Query list wajib memfilter `userId`.
 
-1. Baca `finz.storage.v1` atau dokumen `users/{uid}/app/finz`.
-2. Buat `profile` dengan `schemaVersion: 2`.
-3. Buat dompet default `Dompet utama` tipe `cash`, `openingBalance: 0`.
-4. Pindahkan transaksi lama ke dompet default; `legacyId` diisi ID numerik lama.
-5. Petakan nama kategori lama ke `categoryId` default.
-6. Pindahkan `monthlyBudgetLimit` ke `budgets`.
-7. Pindahkan goal apa adanya.
-8. Pindahkan `aiActionLog` lama ke `ai_action_log` sebagai `kind: 'apply'`; entri berstatus `undone` dibuatkan entri `kind: 'undo'`.
-9. Pindahkan `chatLogs` ke `chat_logs`.
-10. Tulis `schemaVersion: 2` hanya setelah semua batch berhasil.
-11. Jangan hapus dokumen lama sampai migrasi diverifikasi.
-12. Sediakan export/backup sebelum migrasi dijalankan.
+## Migrasi dari UI Lama
 
-## Urutan implementasi
+1. Baca state dari `users/{uid}/app/finz`.
+2. Buat `profiles/{uid}`.
+3. Buat dompet default dan kategori default.
+4. Petakan transaksi lama ke dompet default dan `categoryId`.
+5. Pindahkan budget, goal, chat, dan audit.
+6. Verifikasi jumlah data.
+7. Hapus akses dokumen lama setelah UI baru stabil.
 
-1. Tambah tipe v2 + unit test validasi dan kalkulasi saldo.
-2. Tambah repository Firestore per koleksi dan adapter lokal v2.
-3. Tambah migrasi v1 -> v2 dengan backup dan idempotensi.
-4. Tambah UI dompet dan transfer.
-5. Tambah UI kategori custom dan budget.
-6. Tambah UI goal.
-7. Ganti AI context + tool agar memakai dompet/kategori v2.
-8. Pisahkan `ai_action_log` dan terapkan create-only rules.
-9. Tambah undo 30 hari tanpa update dokumen audit.
-10. Hapus akses dokumen monolitik setelah migrasi aman.
+Sampai migrasi selesai, UI lama dan koleksi baru dapat berjalan berdampingan.

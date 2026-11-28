@@ -6,3 +6,6 @@ dist/
 functions/node_modules/
 .pnpm-store/
 *.tsbuildinfo
+firestore-debug.log
+ui-debug.log
+firebase-debug.log
