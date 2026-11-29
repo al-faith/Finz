@@ -23,6 +23,7 @@ Semua harus bisa jalan di paket gratis, tanpa kartu kredit:
 - Data tiap user diletakkan di bawah users/{uid}/... (kecuali ada alasan kuat yang disetujui user).
 - Uang selalu integer positif; transaksi punya kategori berupa ID, bukan nama.
 - Skema disiapkan untuk recurring dan utang-piutang (fase 2) agar tidak perlu migrasi besar nanti.
+- Setoran tabungan = transfer dari dompet ke target: saldo dompet berkurang dan target.terkumpul bertambah dengan increment() dalam satu batch. Undo setoran membalik keduanya (delta berlawanan). Beranda menampilkan "Saldo tersedia" (jumlah dompet) dan "Di tabungan" (jumlah target) secara terpisah, tidak dijumlahkan menjadi satu "Total saldo".
 
 ## Aturan AI (wajib dipatuhi di semua kode terkait AI)
 - AI hanya bertindak SESUAI PERINTAH user. Tidak pernah mengubah data atas inisiatif sendiri.
