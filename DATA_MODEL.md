@@ -1,4 +1,4 @@
-# Finz Data Model v2
+﻿# Finz Data Model v2
 
 Status: diimplementasikan untuk backend dan seed. UI masih memakai dokumen kompatibilitas lama sampai milestone berikutnya.
 
@@ -29,7 +29,7 @@ ai_action_log/{actionId}
 chat_logs/{chatId}
 ```
 
-Dokumen lama `users/{uid}/app/finz` dipertahankan sementara untuk UI lama. Hapus setelah migrasi UI selesai.
+Data lama tidak dimigrasikan. Snapshot data lama ada di commit `a9fc678`; mulai bersih di model v2.
 
 ## Entitas
 
@@ -290,14 +290,7 @@ Implementasi ada di `finz/lib/data/money.ts` dan diuji di `tests/money.test.ts`.
 - `chat_logs`: create, read, delete; tanpa update.
 - Query list wajib memfilter `userId`.
 
-## Migrasi dari UI Lama
+## Catatan Data Lama
 
-1. Baca state dari `users/{uid}/app/finz`.
-2. Buat `profiles/{uid}`.
-3. Buat dompet default dan kategori default.
-4. Petakan transaksi lama ke dompet default dan `categoryId`.
-5. Pindahkan budget, goal, chat, dan audit.
-6. Verifikasi jumlah data.
-7. Hapus akses dokumen lama setelah UI baru stabil.
+Mulai bersih di model v2. Snapshot data lama ada di commit `a9fc678`. Tidak ada export, backup, atau migrasi data lama. Data demo memakai nama netral; placeholder UI `Fenty` akan diganti saat implementasi.
 
-Sampai migrasi selesai, UI lama dan koleksi baru dapat berjalan berdampingan.

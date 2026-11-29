@@ -1,0 +1,191 @@
+import { useState } from 'react';
+import type { Category, TransactionKind, Wallet } from '../data/repository';
+import { formatDateShort } from '../design/format';
+import { Icon } from './Icon';
+
+const TYPE_OPTIONS: Array<{ id: TransactionKind; label: string }> = [
+  { id: 'expense', label: 'Pengeluaran' },
+  { id: 'income', label: 'Pemasukan' },
+  { id: 'transfer', label: 'Transfer' },
+];
+
+const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'];
+
+function formatDigits(digits: string): string {
+  return new Intl.NumberFormat('id-ID').format(Number(digits || '0'));
+}
+
+export function CatatSheet({
+  categories,
+  wallets,
+  today,
+  onClose,
+  onOpenSen,
+}: {
+  categories: Category[];
+  wallets: Wallet[];
+  today: string;
+  onClose: () => void;
+  onOpenSen: () => void;
+}) {
+  const [type, setType] = useState<TransactionKind>('expense');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [categoryId, setCategoryId] = useState(categories.find((item) => item.type === 'expense')?.id ?? '');
+  const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
+  const [fromWalletId, setFromWalletId] = useState(wallets[0]?.id ?? '');
+  const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? '');
+  const [date, setDate] = useState(today);
+  const [notice, setNotice] = useState('');
+  const visibleCategories = type === 'transfer' ? [] : categories.filter((item) => item.type === type);
+  const targetWallets = wallets.filter((item) => item.id !== fromWalletId);
+
+  function pressKey(key: string) {
+    setNotice('');
+    if (key === 'backspace') {
+      setAmount((current) => current.slice(0, -1));
+      return;
+    }
+    if (key === '000') {
+      setAmount((current) => current === '' ? '0' : `${current}000`);
+      return;
+    }
+    setAmount((current) => current === '0' ? key : `${current}${key}`);
+  }
+
+  return (
+    <div className="fz-sheet-layer" role="presentation">
+      <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form" onClick={onClose} />
+      <section className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
+        <div className="fz-sheet-handle" aria-hidden="true" />
+        <header className="fz-sheet-head">
+          <div>
+            <p className="fz-eyebrow">Catat manual</p>
+            <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
+          </div>
+          <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
+            <Icon name="close" size={20} />
+          </button>
+        </header>
+
+        <form
+          className="fz-sheet-body fz-form"
+          id="fz-catat-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setNotice('Mode demo: transaksi belum tersimpan.');
+          }}
+        >
+          <div className="fz-segmented" role="group" aria-label="Jenis transaksi">
+            {TYPE_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={type === option.id}
+                onClick={() => {
+                  setType(option.id);
+                  setCategoryId(option.id === 'transfer' ? '' : categories.find((item) => item.type === option.id)?.id ?? '');
+                  setNotice('');
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="fz-amount-field">
+            <span>Nominal</span>
+            <p><small>Rp</small> {formatDigits(amount)}<span className="fz-caret" /></p>
+          </div>
+
+          <div className="fz-keypad" aria-label="Keypad nominal">
+            {KEYPAD.map((key) => (
+              <button className="fz-key" type="button" key={key} onClick={() => pressKey(key)}>{key}</button>
+            ))}
+            <button className="fz-key fz-key-muted" type="button" aria-label="Hapus angka" onClick={() => pressKey('backspace')}>
+              <Icon name="backspace" size={20} />
+            </button>
+          </div>
+
+          {type === 'transfer' ? (
+            <div className="fz-form-row">
+              <label className="fz-field">
+                <span>Dari dompet</span>
+                <select
+                  value={fromWalletId}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setFromWalletId(next);
+                    if (toWalletId === next) {
+                      setToWalletId(wallets.find((item) => item.id !== next)?.id ?? '');
+                    }
+                  }}
+                >
+                  {wallets.map((wallet) => (
+                    <option key={wallet.id} value={wallet.id}>{wallet.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="fz-field">
+                <span>Ke dompet</span>
+                <select value={toWalletId} onChange={(event) => setToWalletId(event.target.value)}>
+                  {targetWallets.map((wallet) => (
+                    <option key={wallet.id} value={wallet.id}>{wallet.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          ) : (
+            <>
+              <div className="fz-field">
+                <span>Kategori</span>
+                <div className="fz-chip-row">
+                  {visibleCategories.map((category) => (
+                    <button
+                      key={category.id}
+                      className="fz-chip"
+                      type="button"
+                      aria-pressed={categoryId === category.id}
+                      onClick={() => setCategoryId(category.id)}
+                    >
+                      {category.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="fz-field">
+                <span>Dompet</span>
+                <select value={walletId} onChange={(event) => setWalletId(event.target.value)}>
+                  {wallets.map((wallet) => (
+                    <option key={wallet.id} value={wallet.id}>{wallet.name}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+
+          <label className="fz-date-control">
+            <span><Icon name="calendar" size={18} /> Tanggal</span>
+            <strong>{date === today ? 'Hari ini' : formatDateShort(date)} <Icon name="chevron-right" size={16} /></strong>
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="Pilih tanggal" />
+          </label>
+
+          <label className="fz-field">
+            <span>Catatan</span>
+            <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Misalnya makan siang" aria-label="Catatan transaksi" />
+          </label>
+
+          {notice && <p className="fz-form-notice">{notice}</p>}
+        </form>
+
+        <footer className="fz-sheet-footer">
+          <button className="fz-primary-button" type="submit" form="fz-catat-form">Simpan transaksi</button>
+          <button className="fz-sen-shortcut" type="button" onClick={onOpenSen}>
+            <Icon name="chat" size={16} /> Catat pakai Sen
+          </button>
+          <p className="fz-form-note">Mode demo: transaksi belum tersimpan.</p>
+        </footer>
+      </section>
+    </div>
+  );
+}

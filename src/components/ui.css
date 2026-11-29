@@ -1,0 +1,31 @@
+.dp-avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--dp-touch-target);
+  height: var(--dp-touch-target);
+  border: var(--dp-border-width) solid var(--dp-color-line-strong);
+  border-radius: var(--dp-radius-md);
+  background: var(--dp-color-kunyit-soft);
+  color: var(--dp-color-ink);
+  font-size: var(--dp-text-sm);
+  font-weight: var(--dp-weight-bold);
+}
+
+.dp-avatar-button {
+  padding: 0;
+}
+
+.dp-progress-track {
+  width: 100%;
+  height: var(--dp-progress-height);
+  overflow: hidden;
+  border-radius: var(--dp-radius-pill);
+  background: var(--dp-color-line);
+}
+
+.dp-progress-fill {
+  height: 100%;
+  border-radius: var(--dp-radius-pill);
+  background: var(--dp-color-kunyit);
+}

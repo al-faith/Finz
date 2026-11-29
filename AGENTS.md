@@ -1,4 +1,4 @@
-### Aturan Agen
+﻿### Aturan Agen
 1. DeepSeek (Backend & AI), Codex (Frontend & UI), dan OpenCode (Setup & Integrasi) diizinkan.
 2. Wajib membaca 5 baris teratas `PROGRESS.md` sebelum memulai tugas.
 3. Setelah menyelesaikan tugas, tambahkan 1 baris log terbaru di paling atas `PROGRESS.md`.
@@ -11,4 +11,6 @@
 
 ### Aturan Umum Semua Agen
 - `PROGRESS.md` adalah media koordinasi tim: baca sebelum mulai, tulis setelah selesai.
+- Aturan produk ada di `CLAUDE.md`, baca dulu.
 - Tambahkan baris log baru di paling atas; jangan menimpa atau menghapus riwayat agen lain.
+
