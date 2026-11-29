@@ -822,6 +822,11 @@ body:has(.design-preview) {
   background: var(--dp-color-card);
 }
 
+.dp-composer-box:focus-within {
+  outline: var(--dp-border-width-strong) solid var(--dp-color-focus);
+  outline-offset: var(--dp-space-half);
+}
+
 .dp-composer-box input {
   flex: 1;
   min-width: 0;
@@ -830,6 +835,11 @@ body:has(.design-preview) {
   color: var(--dp-color-ink);
   font-size: var(--dp-text-sm);
   outline: 0;
+}
+
+.design-preview .dp-composer-box input:focus,
+.design-preview .dp-composer-box input:focus-visible {
+  outline: none;
 }
 
 .dp-composer-box input::placeholder {
@@ -1949,6 +1959,11 @@ body:has(.design-preview) {
   background: var(--dp-color-paper);
 }
 
+.dp-sen-panel-composer:focus-within {
+  outline: var(--dp-border-width-strong) solid var(--dp-color-focus);
+  outline-offset: var(--dp-space-half);
+}
+
 .dp-sen-panel-composer input {
   flex: 1;
   min-width: 0;
@@ -1957,6 +1972,11 @@ body:has(.design-preview) {
   background: none;
   color: var(--dp-color-ink);
   font-size: var(--dp-text-sm);
+}
+
+.design-preview .dp-sen-panel-composer input:focus,
+.design-preview .dp-sen-panel-composer input:focus-visible {
+  outline: none;
 }
 
 .dp-sen-panel-composer button {

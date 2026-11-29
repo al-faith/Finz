@@ -788,6 +788,11 @@
   box-shadow: var(--dp-shadow-card);
 }
 
+.fz-composer-box:focus-within {
+  outline: var(--dp-border-width-strong) solid var(--dp-color-focus);
+  outline-offset: var(--dp-space-half);
+}
+
 .fz-composer-box input {
   min-width: 0;
   flex: 1;
@@ -795,6 +800,11 @@
   outline: 0;
   background: transparent;
   color: var(--dp-color-ink);
+}
+
+.fz-app .fz-composer-box input:focus,
+.fz-app .fz-composer-box input:focus-visible {
+  outline: none;
 }
 
 .fz-send-button {
@@ -1149,6 +1159,16 @@
   cursor: pointer;
 }
 
+.fz-date-control:focus-within {
+  outline: var(--dp-border-width-strong) solid var(--dp-color-focus);
+  outline-offset: var(--dp-space-half);
+}
+
+.fz-app .fz-date-control input:focus,
+.fz-app .fz-date-control input:focus-visible {
+  outline: none;
+}
+
 .fz-sen-shortcut {
   display: flex;
   align-items: center;
@@ -1482,6 +1502,13 @@
 
   .fz-tabbar {
     display: none;
+  }
+
+  .fz-sen-messages,
+  .fz-sen-composer {
+    width: 100%;
+    max-width: 45rem;
+    margin-inline: auto;
   }
 
   .fz-sen-empty {
