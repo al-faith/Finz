@@ -1,17 +1,16 @@
 import { createRoot } from 'react-dom/client';
-import App from './App';
 import DesignPreview from './design-preview/DesignPreview';
 import NewFinzApp from './app/NewFinzApp';
-import { isAppRoute } from './app/router';
 import './design/tokens.css';
 import './styles.css';
 
-const path = window.location.pathname.replace(/\/+$/, '');
-const isDesignPreview = path === '/design-preview';
-const isNewApp = isAppRoute(path);
+const path = window.location.pathname.replace(/\/+$/, '') || '/';
+if (path === '/') {
+  window.history.replaceState(null, '', '/app');
+}
 
 createRoot(document.getElementById('root')!).render(
-  isDesignPreview ? <DesignPreview /> : isNewApp ? <NewFinzApp /> : <App />,
+  path === '/design-preview' ? <DesignPreview /> : <NewFinzApp />,
 );
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
