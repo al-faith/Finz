@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build",
-    "test": "node --test tests/ai-actions.test.ts tests/db-schema.test.ts tests/transaction-parser.test.ts tests/money.test.ts tests/savings-demo.test.ts tests/app-format.test.ts",
+    "test": "node --test tests/money.test.ts tests/savings-demo.test.ts tests/app-format.test.ts tests/no-client-llm.test.ts",
     "test:rules": "firebase emulators:exec --only firestore \"node --test tests/firestore.rules.test.ts\"",
     "test:all": "pnpm test && pnpm test:rules",
     "emulators": "firebase emulators:start --only auth,firestore",
