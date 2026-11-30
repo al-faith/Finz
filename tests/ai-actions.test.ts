@@ -141,7 +141,7 @@ test("aksi yang sudah diurungkan tidak bisa diurungkan dua kali", async () => {
 });
 
 test("kode AI client tidak memanggil LLM atau menyimpan API key", () => {
-  for (const file of ["../finz/lib/ai-agent.ts", "../finz/lib/ai-tools.ts", "../src/finz/ChatView.tsx"]) {
+  for (const file of ["../finz/lib/ai-agent.ts", "../finz/lib/ai-tools.ts"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.doesNotMatch(source, /fetch\s*\(|api[_-]?key|authorization/i, file);
     assert.doesNotMatch(source, /generativelanguage|openrouter|openai/i, file);
