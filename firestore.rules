@@ -14,10 +14,6 @@ service cloud.firestore {
       return value is string;
     }
 
-    function isOptionalString(value) {
-      return value == null || value is string;
-    }
-
     function isDate(value) {
       return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
@@ -25,6 +21,10 @@ service cloud.firestore {
     function isTimestamp(value) {
       return value is string
         && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.*$');
+    }
+
+    function isOptionalTimestamp(value) {
+      return value == null || isTimestamp(value);
     }
 
     function isId(value) {
@@ -43,6 +43,10 @@ service cloud.firestore {
       return value is int && value >= 0;
     }
 
+    function isVersion(value) {
+      return value is int && value >= 1;
+    }
+
     function isTransactionType(value) {
       return value in ['income', 'expense', 'transfer'];
     }
@@ -55,97 +59,159 @@ service cloud.firestore {
       return value in ['QRIS', 'Cash', 'Transfer', 'Debit', 'OVO', 'Lainnya'];
     }
 
-    function validTransaction(data) {
+    function isFresh(data) {
+      return data.keys().hasAll(['deletedAt', 'version'])
+        && data.deletedAt == null
+        && data.version == 1;
+    }
+
+    function versionBump(existing, incoming) {
+      return incoming.get('version', 0) == existing.get('version', 0) + 1;
+    }
+
+    function onlyLifecycleChanged(existing, incoming) {
+      return incoming.diff(existing).affectedKeys().hasOnly(['deletedAt', 'version', 'updatedAt']);
+    }
+
+    function isRestore(existing, incoming) {
+      return existing.get('deletedAt', null) != null
+        && incoming.get('deletedAt', null) == null
+        && onlyLifecycleChanged(existing, incoming);
+    }
+
+    function isSoftDelete(existing, incoming) {
+      return existing.get('deletedAt', null) == null
+        && incoming.get('deletedAt', null) != null
+        && onlyLifecycleChanged(existing, incoming);
+    }
+
+    function isActiveEdit(existing, incoming) {
+      return existing.get('deletedAt', null) == null
+        && incoming.get('deletedAt', null) == null;
+    }
+
+    function canSoftUpdate(existing, incoming) {
+      return versionBump(existing, incoming)
+        && (isRestore(existing, incoming)
+          || isSoftDelete(existing, incoming)
+          || isActiveEdit(existing, incoming));
+    }
+
+    function validProfile(data) {
       return data.keys().hasOnly([
-          'userId', 'type', 'amount', 'walletId', 'toWalletId', 'categoryId', 'note',
-          'date', 'source', 'description', 'payment', 'legacyId', 'createdAt', 'updatedAt'
+          'displayName', 'schemaVersion', 'aiConsentAt', 'createdAt', 'updatedAt'
         ])
-        && isId(data.userId)
-        && isTransactionType(data.type)
-        && isAmount(data.amount)
-        && isId(data.walletId)
-        && isOptionalString(data.toWalletId)
-        && isOptionalString(data.categoryId)
-        && isOptionalString(data.note)
-        && isDate(data.date)
-        && isSource(data.source)
-        && isString(data.description) && data.description.size() > 0 && data.description.size() <= 280
-        && isPayment(data.payment)
-        && (data.legacyId == null || data.legacyId is int)
+        && (data.get('displayName', null) == null
+          || (isString(data.get('displayName', null)) && data.displayName.size() <= 80))
+        && data.get('schemaVersion', 0) == 2
+        && isOptionalTimestamp(data.get('aiConsentAt', null))
         && isTimestamp(data.createdAt)
-        && isTimestamp(data.updatedAt)
-        && (
-          data.type == 'transfer'
-            ? data.categoryId == null
-              && isId(data.toWalletId)
-              && data.toWalletId != data.walletId
-            : isId(data.categoryId) && data.toWalletId == null
-        );
+        && isTimestamp(data.updatedAt);
     }
 
     function validWallet(data) {
       return data.keys().hasOnly([
-          'userId', 'name', 'type', 'openingBalance', 'currency', 'color', 'icon',
-          'archived', 'sortOrder', 'createdAt', 'updatedAt'
+          'name', 'type', 'balance', 'currency', 'color', 'icon', 'archived', 'sortOrder',
+          'goalId', 'deletedAt', 'version', 'createdAt', 'updatedAt'
         ])
-        && isId(data.userId)
         && isName(data.name)
-        && data.type in ['cash', 'bank', 'ewallet', 'credit', 'investment']
-        && isNonNegativeInt(data.openingBalance)
+        && data.type in ['cash', 'bank', 'ewallet', 'credit', 'investment', 'savings']
+        && data.balance is int
         && data.currency == 'IDR'
         && isString(data.color)
         && isString(data.icon)
         && data.archived is bool
         && data.sortOrder is int
+        && (
+          data.type == 'savings'
+            ? isId(data.get('goalId', null))
+            : data.get('goalId', null) == null
+        )
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
 
     function validCategory(data) {
       return data.keys().hasOnly([
-          'userId', 'name', 'type', 'icon', 'color', 'isDefault', 'archived', 'createdAt', 'updatedAt'
+          'name', 'type', 'icon', 'color', 'isDefault', 'archived',
+          'deletedAt', 'version', 'createdAt', 'updatedAt'
         ])
-        && isId(data.userId)
         && isName(data.name)
         && data.type in ['income', 'expense']
         && isString(data.icon)
         && isString(data.color)
         && data.isDefault is bool
         && data.archived is bool
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
 
+    function validTransaction(data) {
+      return data.keys().hasOnly([
+          'type', 'amount', 'walletId', 'toWalletId', 'categoryId', 'note',
+          'date', 'source', 'description', 'payment',
+          'deletedAt', 'version', 'createdAt', 'updatedAt'
+        ])
+        && isTransactionType(data.type)
+        && isAmount(data.amount)
+        && isId(data.walletId)
+        && (data.get('toWalletId', null) == null || isId(data.get('toWalletId', null)))
+        && (data.get('categoryId', null) == null || isId(data.get('categoryId', null)))
+        && (data.get('note', null) == null || isString(data.get('note', null)))
+        && isDate(data.date)
+        && isSource(data.source)
+        && isString(data.description) && data.description.size() > 0 && data.description.size() <= 280
+        && isPayment(data.payment)
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
+        && isTimestamp(data.createdAt)
+        && isTimestamp(data.updatedAt)
+        && (
+          data.type == 'transfer'
+            ? data.get('categoryId', null) == null
+              && isId(data.get('toWalletId', null))
+              && data.get('toWalletId', null) != data.walletId
+            : isId(data.get('categoryId', null)) && data.get('toWalletId', null) == null
+        );
+    }
+
     function validBudget(data) {
-      return data.keys().hasOnly(['userId', 'categoryId', 'monthlyLimit', 'createdAt', 'updatedAt'])
-        && isId(data.userId)
+      return data.keys().hasOnly([
+          'categoryId', 'monthlyLimit', 'deletedAt', 'version', 'createdAt', 'updatedAt'
+        ])
         && isId(data.categoryId)
         && isAmount(data.monthlyLimit)
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
 
     function validGoal(data) {
       return data.keys().hasOnly([
-          'userId', 'title', 'targetAmount', 'currentAmount', 'deadline', 'status', 'createdAt', 'updatedAt'
+          'title', 'targetAmount', 'deadline', 'status',
+          'deletedAt', 'version', 'createdAt', 'updatedAt'
         ])
-        && isId(data.userId)
         && isName(data.title)
         && isAmount(data.targetAmount)
-        && isNonNegativeInt(data.currentAmount)
-        && data.currentAmount <= data.targetAmount
-        && (data.deadline == null || isDate(data.deadline))
+        && (data.get('deadline', null) == null || isDate(data.get('deadline', null)))
         && data.status in ['active', 'completed', 'paused', 'cancelled']
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
 
     function validRecurringRule(data) {
       return data.keys().hasOnly([
-          'userId', 'description', 'type', 'amount', 'walletId', 'categoryId', 'payment',
-          'frequency', 'interval', 'nextRunAt', 'active', 'createdAt', 'updatedAt'
+          'description', 'type', 'amount', 'walletId', 'categoryId', 'payment',
+          'frequency', 'interval', 'nextRunAt', 'active',
+          'deletedAt', 'version', 'createdAt', 'updatedAt'
         ])
-        && isId(data.userId)
         && isString(data.description) && data.description.size() > 0 && data.description.size() <= 280
         && data.type in ['income', 'expense']
         && isAmount(data.amount)
@@ -156,31 +222,33 @@ service cloud.firestore {
         && data.interval is int && data.interval > 0
         && isDate(data.nextRunAt)
         && data.active is bool
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
 
     function validDebt(data) {
       return data.keys().hasOnly([
-          'userId', 'direction', 'counterparty', 'principal', 'remaining', 'walletId',
-          'dueDate', 'status', 'createdAt', 'updatedAt'
+          'direction', 'counterparty', 'principal', 'remaining', 'walletId',
+          'dueDate', 'status', 'deletedAt', 'version', 'createdAt', 'updatedAt'
         ])
-        && isId(data.userId)
         && data.direction in ['payable', 'receivable']
         && isName(data.counterparty)
         && isAmount(data.principal)
         && isNonNegativeInt(data.remaining)
         && data.remaining <= data.principal
-        && isOptionalString(data.walletId)
-        && (data.dueDate == null || isDate(data.dueDate))
+        && (data.get('walletId', null) == null || isId(data.get('walletId', null)))
+        && (data.get('dueDate', null) == null || isDate(data.get('dueDate', null)))
         && data.status in ['open', 'paid', 'cancelled']
+        && isOptionalTimestamp(data.get('deletedAt', null))
+        && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
 
     function validAiMemory(data) {
-      return data.keys().hasOnly(['userId', 'kind', 'key', 'value', 'createdAt', 'updatedAt'])
-        && isId(data.userId)
+      return data.keys().hasOnly(['kind', 'key', 'value', 'createdAt', 'updatedAt'])
         && data.kind in ['preference', 'summary']
         && isId(data.key)
         && isString(data.value) && data.value.size() <= 4000
@@ -190,139 +258,134 @@ service cloud.firestore {
 
     function validAiActionLog(data) {
       return data.keys().hasOnly([
-          'userId', 'entity', 'operation', 'summary', 'before', 'after', 'kind',
+          'entity', 'operation', 'summary', 'before', 'after', 'kind',
           'originActionId', 'createdAt', 'expiresAt'
         ])
-        && isId(data.userId)
         && data.entity in ['transaction', 'wallet', 'category', 'budget', 'goal', 'recurring_rule', 'debt']
         && data.operation in ['create', 'update', 'delete', 'transfer']
         && isString(data.summary) && data.summary.size() > 0 && data.summary.size() <= 500
         && data.before is list
         && data.after is list
         && data.kind in ['apply', 'undo']
-        && isOptionalString(data.originActionId)
+        && (data.get('originActionId', null) == null || isString(data.get('originActionId', null)))
         && isTimestamp(data.createdAt)
-        && isTimestamp(data.expiresAt);
+        && data.expiresAt is timestamp;
     }
 
     function validChatLog(data) {
-      return data.keys().hasOnly(['userId', 'sender', 'messageText', 'attachedWidgetType', 'widgetPayload', 'createdAt'])
-        && isId(data.userId)
+      return data.keys().hasOnly([
+          'sender', 'messageText', 'attachedWidgetType', 'widgetPayload', 'createdAt'
+        ])
         && data.sender in ['user', 'ai']
         && isString(data.messageText) && data.messageText.size() > 0 && data.messageText.size() <= 8000
         && data.attachedWidgetType in ['none', 'table', 'chart', 'transaction_card']
-        && (data.widgetPayload == null || data.widgetPayload is map)
+        && (data.get('widgetPayload', null) == null || data.get('widgetPayload', null) is map)
         && isTimestamp(data.createdAt);
     }
 
-    match /profiles/{profileId} {
-      allow read: if owns(profileId);
+    match /users/{userId} {
+      allow read: if owns(userId);
+      allow create: if owns(userId) && validProfile(request.resource.data);
+      allow update: if owns(userId) && validProfile(request.resource.data);
+      allow delete: if owns(userId);
 
-      allow create: if owns(profileId)
-        && request.resource.data.keys().hasOnly(['userId', 'displayName', 'schemaVersion', 'aiConsentAt', 'createdAt', 'updatedAt'])
-        && request.resource.data.userId == profileId
-        && isOptionalString(request.resource.data.displayName)
-        && request.resource.data.schemaVersion == 2
-        && isOptionalString(request.resource.data.aiConsentAt)
-        && isTimestamp(request.resource.data.createdAt)
-        && isTimestamp(request.resource.data.updatedAt);
+      match /wallets/{walletId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validWallet(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validWallet(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
 
-      allow update: if owns(profileId)
-        && request.resource.data.userId == resource.data.userId
-        && request.resource.data.keys().hasOnly(['userId', 'displayName', 'schemaVersion', 'aiConsentAt', 'createdAt', 'updatedAt'])
-        && isOptionalString(request.resource.data.displayName)
-        && request.resource.data.schemaVersion == 2
-        && isOptionalString(request.resource.data.aiConsentAt)
-        && isTimestamp(request.resource.data.createdAt)
-        && isTimestamp(request.resource.data.updatedAt);
+      match /categories/{categoryId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validCategory(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validCategory(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
 
-      allow delete: if owns(profileId);
+      match /transactions/{transactionId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validTransaction(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validTransaction(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
+
+      match /budgets/{budgetId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validBudget(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validBudget(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
+
+      match /goals/{goalId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validGoal(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validGoal(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
+
+      match /recurring_rules/{ruleId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validRecurringRule(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validRecurringRule(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
+
+      match /debts/{debtId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId)
+          && validDebt(request.resource.data)
+          && isFresh(request.resource.data);
+        allow update: if owns(userId)
+          && validDebt(request.resource.data)
+          && canSoftUpdate(resource.data, request.resource.data);
+        allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
+      }
+
+      match /ai_memory/{memoryId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId) && validAiMemory(request.resource.data);
+        allow update: if owns(userId) && validAiMemory(request.resource.data);
+        allow delete: if owns(userId);
+      }
+
+      match /ai_action_log/{actionId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId) && validAiActionLog(request.resource.data);
+        allow update: if false;
+        allow delete: if owns(userId) && request.time > resource.data.expiresAt;
+      }
+
+      match /chat_logs/{chatId} {
+        allow read: if owns(userId);
+        allow create: if owns(userId) && validChatLog(request.resource.data);
+        allow update: if false;
+        allow delete: if owns(userId);
+      }
     }
-
-    match /wallets/{walletId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validWallet(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validWallet(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /categories/{categoryId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validCategory(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validCategory(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /transactions/{transactionId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validTransaction(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validTransaction(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /budgets/{budgetId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validBudget(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validBudget(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /goals/{goalId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validGoal(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validGoal(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /recurring_rules/{ruleId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validRecurringRule(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validRecurringRule(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /debts/{debtId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validDebt(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validDebt(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /ai_memory/{memoryId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validAiMemory(request.resource.data);
-      allow update: if owns(resource.data.userId)
-        && request.resource.data.userId == resource.data.userId
-        && validAiMemory(request.resource.data);
-      allow delete: if owns(resource.data.userId);
-    }
-
-    match /ai_action_log/{actionId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validAiActionLog(request.resource.data);
-      allow update, delete: if false;
-    }
-
-    match /chat_logs/{chatId} {
-      allow read: if owns(resource.data.userId);
-      allow create: if owns(request.resource.data.userId) && validChatLog(request.resource.data);
-      allow update: if false;
-      allow delete: if owns(resource.data.userId);
-    }
-
   }
 }
