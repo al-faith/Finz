@@ -17,8 +17,9 @@ Semua harus bisa jalan di paket gratis, tanpa kartu kredit:
 
 ## Keputusan data (final, jangan diubah tanpa persetujuan user)
 - Mulai bersih di model data v2. Tidak ada migrasi: data lama hanya data uji. Snapshot lama ada di commit a9fc678. Kode migrasi/penyimpanan lama (storage.ts, db-schema.ts, FirebaseSyncedStorage, rules users/{uid}/app/finz, field legacyId) dihapus pada tahap yang disetujui user.
-- Hapus = soft delete: field deletedAt (null = aktif) dan version (naik setiap update/delete/restore). Hard delete data keuangan dari client dilarang oleh rules. Semua query daftar memakai deletedAt == null.
-- Saldo dompet disimpan di dokumen dompet dan diubah dengan increment() dalam satu batch bersama transaksinya. Ada tombol "Hitung ulang saldo" untuk rekonsiliasi.
+- Hapus = soft delete: field deletedAt (null = aktif) dan version (naik setiap update/delete/restore). Hapus permanen dari client hanya boleh untuk dokumen yang SUDAH ditandai terhapus (jalur "Hapus semua data"). ai_memory dan chat_logs boleh dihapus permanen oleh user. Semua query daftar memakai deletedAt == null.
+- Saldo dompet disimpan di dokumen dompet dan diubah dengan increment() dalam satu batch bersama transaksinya; boleh negatif. Ada tombol "Hitung ulang saldo" untuk rekonsiliasi. Rules tidak bisa menjamin saldo benar; itu batasan yang diterima.
+- Setoran tabungan: setiap target punya "kantong tabungan" (dompet jenis tabungan yang tidak dihitung di "Saldo tersedia"). Setoran dan penarikan adalah transfer biasa dari/ke kantong itu, dan "terkumpul" = saldo kantong. Target tidak menyimpan angka terkumpul sendiri. Beranda menampilkan "Saldo tersedia" dan "Di tabungan" terpisah.
 - Transfer antar dompet = satu dokumen transaksi (dompet asal + tujuan), tidak dihitung sebagai pemasukan/pengeluaran.
 - Data tiap user diletakkan di bawah users/{uid}/... (kecuali ada alasan kuat yang disetujui user).
 - Uang selalu integer positif; transaksi punya kategori berupa ID, bukan nama.
