@@ -1,35 +1,62 @@
 ﻿# Finz Data Model v2
 
-Status: diimplementasikan untuk backend dan seed. UI masih memakai dokumen kompatibilitas lama sampai milestone berikutnya.
+Status: kontrak data v2. Security Rules v2 sudah diterapkan di `firestore.rules` dan diuji di `tests/firestore.rules.test.ts`. `finz/lib/data/*`, seed, dan scripts masih memakai model lama sampai D2b. Tidak ada migrasi data.
 
 ## Prinsip
 
-- Semua nominal integer rupiah. Tidak ada float.
-- Saldo dihitung dari `openingBalance` + mutasi. Tidak ada saldo tunggal yang disimpan.
+- Semua nominal uang adalah integer rupiah. Tidak ada float.
+- Semua data user berada di bawah `users/{uid}/...`. Profil adalah dokumen `users/{uid}`.
+- Kepemilikan ditentukan oleh path (`request.auth.uid == uid`). Dokumen tidak menyimpan field `userId`.
+- Saldo dompet disimpan di dokumen dompet (`balance`) dan diubah dengan `increment()` dalam satu batch bersama transaksinya. Saldo boleh negatif. Ada tombol "Hitung ulang saldo" untuk rekonsiliasi.
 - Transfer bukan pemasukan atau pengeluaran.
-- ID dokumen baru memakai ID Firestore. Seed memakai ID deterministik `${uid}_...`.
+- Hapus = soft delete. Hapus permanen hanya boleh untuk dokumen yang sudah ditandai terhapus, kecuali `ai_memory` dan `chat_logs`.
 - AI menulis ke koleksi yang sama dengan input manual.
-- `ai_action_log` append-only.
+- `ai_action_log` bersifat create-only.
 
 ## Struktur Firestore
 
-Semua koleksi berada di root. Setiap dokumen memiliki `userId`, kecuali `profiles/{uid}`.
-
 ```text
-profiles/{uid}
-wallets/{walletId}
-categories/{categoryId}
-transactions/{transactionId}
-budgets/{budgetId}
-goals/{goalId}
-recurring_rules/{ruleId}
-debts/{debtId}
-ai_memory/{memoryId}
-ai_action_log/{actionId}
-chat_logs/{chatId}
+users/{uid}                              # profil
+users/{uid}/wallets/{walletId}
+users/{uid}/categories/{categoryId}
+users/{uid}/transactions/{transactionId}
+users/{uid}/budgets/{budgetId}
+users/{uid}/goals/{goalId}
+users/{uid}/recurring_rules/{ruleId}
+users/{uid}/debts/{debtId}
+users/{uid}/ai_memory/{memoryId}
+users/{uid}/ai_action_log/{actionId}
+users/{uid}/chat_logs/{chatId}
 ```
 
-Data lama tidak dimigrasikan. Snapshot data lama ada di commit `a9fc678`; mulai bersih di model v2.
+ID dokumen baru memakai ID Firestore. Seed memakai ID deterministik.
+
+## Siklus Hidup Dokumen (Soft Delete)
+
+Berlaku untuk `wallets`, `categories`, `transactions`, `budgets`, `goals`, `recurring_rules`, dan `debts`.
+
+Setiap dokumen memiliki:
+
+```ts
+interface Lifecycle {
+  deletedAt: string | null; // ISO 8601; null = aktif
+  version: number;          // int >= 1; mulai 1
+}
+```
+
+Aturan:
+
+- Create: `deletedAt == null` dan `version == 1`. Kedua field wajib ada.
+- Update biasa: `deletedAt` tetap `null`, `version == resource.version + 1`.
+- Soft delete: `deletedAt` diisi timestamp, `version == resource.version + 1`. Hanya `deletedAt`, `version`, dan `updatedAt` yang boleh berubah.
+- Restore: `deletedAt` kembali `null`, `version == resource.version + 1`. Hanya `deletedAt`, `version`, dan `updatedAt` yang boleh berubah.
+- Dokumen terhapus tidak boleh diubah field lain. Perubahan selain restore ditolak.
+- Hard delete hanya boleh jika `resource.deletedAt != null`.
+- Semua query daftar di client wajib memakai filter `deletedAt == null`. Rules tidak memaksa filter ini pada read agar dokumen terhapus tetap bisa di-restore atau dihapus permanen.
+
+Catatan `version` dan `increment()`: rules melihat hasil transform server, jadi `version: increment(1)` memenuhi `version == resource.version + 1`. Dua penulis yang sama-sama memakai `increment(1)` dari salinan basi yang sama sama-sama diterima; `version` naik dua kali. Artinya `version` bukan pengunci optimistik untuk tulisan berbasis `increment()`. Untuk perubahan baca-ubah-tulis, gunakan transaksi Firestore.
+
+`ai_memory` dan `chat_logs` tidak memakai soft delete. Pemilik boleh hard delete langsung. `chat_logs` tidak boleh di-update.
 
 ## Entitas
 
@@ -37,45 +64,43 @@ Data lama tidak dimigrasikan. Snapshot data lama ada di commit `a9fc678`; mulai 
 
 ```ts
 interface Profile {
-  userId: string;
-  displayName: string | null;
+  displayName: string | null;   // maks 80 karakter
   schemaVersion: 2;
-  aiConsentAt: string | null;
-  createdAt: string;
-  updatedAt: string;
+  aiConsentAt: string | null;   // ISO 8601
+  createdAt: string;            // ISO 8601
+  updatedAt: string;            // ISO 8601
 }
 ```
+
+Profil tidak memakai `deletedAt`/`version`. Pemilik boleh membuat, membaca, mengubah, dan menghapus dokumen profil (dipakai alur hapus akun).
 
 ### Wallet
 
 ```ts
-type WalletType = 'cash' | 'bank' | 'ewallet' | 'credit' | 'investment';
+type WalletType = 'cash' | 'bank' | 'ewallet' | 'credit' | 'investment' | 'savings';
 
-interface Wallet {
-  id: string;
-  userId: string;
-  name: string;
+interface Wallet extends Lifecycle {
+  name: string;                 // 1..80 karakter
   type: WalletType;
-  openingBalance: number;
+  balance: number;              // int, boleh negatif
   currency: 'IDR';
   color: string;
   icon: string;
   archived: boolean;
-  sortOrder: number;
+  sortOrder: number;            // int
+  goalId: string | null;        // wajib untuk type 'savings'; null/absen untuk type lain
   createdAt: string;
   updatedAt: string;
 }
 ```
 
-MVP menampilkan `cash`, `bank`, dan `ewallet`.
+`type: 'savings'` adalah "kantong tabungan" milik satu goal. Saldo kantong tidak dihitung di "Saldo tersedia". Untuk type selain `savings`, `goalId` harus `null` atau tidak ada.
 
 ### Category
 
 ```ts
-interface Category {
-  id: string;
-  userId: string;
-  name: string;
+interface Category extends Lifecycle {
+  name: string;                 // 1..80 karakter
   type: 'income' | 'expense';
   icon: string;
   color: string;
@@ -95,20 +120,17 @@ type TransactionType = 'income' | 'expense' | 'transfer';
 type TransactionSource = 'manual' | 'ai' | 'recurring' | 'import';
 type PaymentMethod = 'QRIS' | 'Cash' | 'Transfer' | 'Debit' | 'OVO' | 'Lainnya';
 
-interface Transaction {
-  id: string;
-  userId: string;
+interface Transaction extends Lifecycle {
   type: TransactionType;
-  amount: number;
+  amount: number;               // int > 0
   walletId: string;
   toWalletId: string | null;
   categoryId: string | null;
   note: string | null;
-  date: string;
+  date: string;                 // YYYY-MM-DD
   source: TransactionSource;
-  description: string;
+  description: string;          // 1..280 karakter
   payment: PaymentMethod;
-  legacyId: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -116,18 +138,17 @@ interface Transaction {
 
 Aturan:
 
-- `income` dan `expense`: `categoryId` wajib, `toWalletId` null.
-- `transfer`: `walletId` sumber, `toWalletId` tujuan, `categoryId` null, dompet berbeda.
+- `income` dan `expense`: `categoryId` wajib, `toWalletId` `null`.
+- `transfer`: `walletId` sumber, `toWalletId` tujuan wajib, `categoryId` `null`, sumber != tujuan, `amount > 0`.
+- Tidak ada field `legacyId`.
 - Tanggal masa depan tidak dihitung ke saldo tersedia.
 
 ### Budget
 
 ```ts
-interface Budget {
-  id: string;
-  userId: string;
+interface Budget extends Lifecycle {
   categoryId: string;
-  monthlyLimit: number;
+  monthlyLimit: number;         // int > 0
   createdAt: string;
   updatedAt: string;
 }
@@ -138,54 +159,49 @@ Satu budget per kategori. Budget tidak mengurangi saldo; hanya batas pengeluaran
 ### Goal
 
 ```ts
-interface Goal {
-  id: string;
-  userId: string;
-  title: string;
-  targetAmount: number;
-  currentAmount: number;
-  deadline: string | null;
+interface Goal extends Lifecycle {
+  title: string;                // 1..80 karakter
+  targetAmount: number;         // int > 0
+  deadline: string | null;      // YYYY-MM-DD
   status: 'active' | 'completed' | 'paused' | 'cancelled';
   createdAt: string;
   updatedAt: string;
 }
 ```
 
+Goal tidak menyimpan `currentAmount`. Nilai "terkumpul" adalah `balance` dompet `savings` yang menunjuk ke goal ini (`wallets.goalId == goalId`).
+
 ### Recurring Rule
 
 ```ts
-interface RecurringRule {
-  id: string;
-  userId: string;
-  description: string;
+interface RecurringRule extends Lifecycle {
+  description: string;          // 1..280 karakter
   type: 'income' | 'expense';
-  amount: number;
+  amount: number;               // int > 0
   walletId: string;
   categoryId: string;
   payment: PaymentMethod;
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
-  interval: number;
-  nextRunAt: string;
+  interval: number;             // int > 0
+  nextRunAt: string;            // YYYY-MM-DD
   active: boolean;
   createdAt: string;
   updatedAt: string;
 }
 ```
 
-Fitur eksekusi otomatis belum aktif karena tidak ada Cloud Functions. Rule disiapkan untuk fase 2.
+Eksekusi otomatis belum aktif karena tidak ada Cloud Functions. Skema disiapkan untuk fase 2.
 
 ### Debt
 
 ```ts
-interface Debt {
-  id: string;
-  userId: string;
+interface Debt extends Lifecycle {
   direction: 'payable' | 'receivable';
-  counterparty: string;
-  principal: number;
-  remaining: number;
+  counterparty: string;         // 1..80 karakter
+  principal: number;            // int > 0
+  remaining: number;            // int >= 0 dan <= principal
   walletId: string | null;
-  dueDate: string | null;
+  dueDate: string | null;       // YYYY-MM-DD
   status: 'open' | 'paid' | 'cancelled';
   createdAt: string;
   updatedAt: string;
@@ -196,101 +212,109 @@ interface Debt {
 
 ```ts
 interface AiMemory {
-  id: string;
-  userId: string;
   kind: 'preference' | 'summary';
-  key: string;
-  value: string;
+  key: string;                  // 1..128 karakter
+  value: string;                // maks 4000 karakter
   createdAt: string;
   updatedAt: string;
 }
 ```
 
-Hanya ringkasan dan preferensi. Bukan salinan seluruh data mentah.
+Hanya ringkasan dan preferensi, bukan salinan seluruh data mentah. Pemilik boleh create, read, update, dan hard delete.
 
 ### AI Action Log
 
 ```ts
 interface AiActionLog {
-  id: string;
-  userId: string;
   entity: 'transaction' | 'wallet' | 'category' | 'budget' | 'goal' | 'recurring_rule' | 'debt';
   operation: 'create' | 'update' | 'delete' | 'transfer';
-  summary: string;
+  summary: string;              // 1..500 karakter
   before: Array<Record<string, unknown>>;
   after: Array<Record<string, unknown>>;
   kind: 'apply' | 'undo';
   originActionId: string | null;
-  createdAt: string;
-  expiresAt: string;
+  createdAt: string;            // ISO 8601
+  expiresAt: Timestamp;         // Firestore Timestamp, createdAt + 30 hari
 }
 ```
 
-- Create-only. Tidak boleh update atau delete.
-- Undo adalah dokumen baru dengan `kind: 'undo'`.
-- `expiresAt` = `createdAt + 30 hari`.
-- Tombol undo harus memeriksa `expiresAt` dan apakah data target sudah berubah.
+- Create-only. Update selalu ditolak.
+- Delete hanya boleh jika `request.time` sudah melewati `expiresAt`. Karena itu `expiresAt` disimpan sebagai Firestore `Timestamp`, bukan string, agar bisa dibandingkan langsung dengan `request.time`.
+- Undo adalah dokumen baru dengan `kind: 'undo'`. Dokumen log lama tidak pernah diubah.
+- `before` dan `after` adalah list, bukan map.
 
 ### Chat Log
 
 ```ts
 interface ChatLog {
-  id: string;
-  userId: string;
   sender: 'user' | 'ai';
-  messageText: string;
+  messageText: string;          // 1..8000 karakter
   attachedWidgetType: 'none' | 'table' | 'chart' | 'transaction_card';
   widgetPayload: Record<string, unknown> | null;
   createdAt: string;
 }
 ```
 
-Log bisa dihapus user. Tidak ada update.
+Pemilik boleh create, read, dan hard delete. Update selalu ditolak.
 
 ## Index
 
-`firestore.indexes.json` menyiapkan index untuk:
+`firestore.indexes.json` memakai nama `collectionGroup` subkoleksi tanpa prefix `userId`:
 
-- transaksi per user dan tanggal
-- transaksi per dompet dan tanggal
-- transaksi per kategori dan tanggal
-- budget per kategori
-- goal per status
-- recurring rule aktif dan jadwal
-- utang per status dan jatuh tempo
-- memori AI per jenis
-- audit AI dan chat per waktu
+- `transactions` per tanggal
+- `transactions` per dompet dan tanggal
+- `transactions` per kategori dan tanggal
+- `budgets` per kategori
+- `goals` per status
+- `recurring_rules` aktif dan jadwal
+- `debts` per status dan jatuh tempo
+- `ai_memory` per jenis
+- `ai_action_log` per waktu
+- `chat_logs` per waktu
+
+Query berjalan di dalam subkoleksi satu user (`users/{uid}/...`), jadi tidak perlu field `userId` di index maupun filter query.
 
 ## Perhitungan
 
 ```text
-walletBalance = openingBalance
-  + income ke wallet
-  - expense dari wallet
-  - transfer keluar
-  + transfer masuk
+saldo tersedia = jumlah balance dompet dengan type != 'savings'
+di tabungan   = jumlah balance dompet dengan type == 'savings'
+terkumpul goal = balance dompet savings yang goalId == goal.id
 
-totalBalance = jumlah walletBalance, hanya transaksi <= hari ini
+perubahan balance wallet = income + transfer masuk - expense - transfer keluar
+```
 
+Perubahan saldo dilakukan dengan `increment()` dalam batch/transaksi yang sama dengan dokumen transaksi. "Hitung ulang saldo" menghitung ulang dari riwayat transaksi untuk rekonsiliasi.
+
+Perhitungan budget dan proyeksi:
+
+```text
+remainingBudget = max(0, monthlyLimit - expense kategori)
 averageDailyExpense = expense bulan ini / hari berjalan
 projectedMonthlyExpense = averageDailyExpense * jumlah hari bulan ini
-remainingBudget = max(0, monthlyLimit - expense kategori)
 safeSpendable = max(0, saldo tersedia - total sisa budget)
 ```
 
-Implementasi ada di `finz/lib/data/money.ts` dan diuji di `tests/money.test.ts`.
-
 ## Security Rules
 
-- Semua akses harus login.
-- Baca dan tulis hanya dokumen dengan `userId == request.auth.uid`.
-- `profiles/{uid}` hanya untuk UID tersebut.
-- Validasi tipe, enum, tanggal, integer positif, field wajib, dan aturan transfer.
-- `ai_action_log`: `create` saja; `update` dan `delete` selalu false.
-- `chat_logs`: create, read, delete; tanpa update.
-- Query list wajib memfilter `userId`.
+- Semua akses harus login. Kepemilikan ditentukan path: `owns(uid)`.
+- Create memvalidasi `hasOnly` (menolak field ekstra), tipe, enum, panjang, dan nilai.
+- Dokumen soft-delete memakai siklus create/update/soft delete/restore/hard delete di atas.
+- `ai_memory`: create, read, update, delete oleh pemilik.
+- `chat_logs`: create, read, delete oleh pemilik; update selalu ditolak.
+- `ai_action_log`: create dan read oleh pemilik; update selalu ditolak; delete hanya setelah `expiresAt`.
+- `users/{uid}` (profil): read, create, update, delete oleh pemilik.
 
-## Catatan Data Lama
+## Batasan Tanpa Backend Tepercaya
 
-Mulai bersih di model v2. Snapshot data lama ada di commit `a9fc678`. Tidak ada export, backup, atau migrasi data lama. Data demo memakai nama netral; placeholder UI `Sahabat` akan diganti saat implementasi.
+Rules tidak bisa menjamin hal-hal berikut:
 
+- Integritas saldo: client bisa mengubah `balance` tanpa transaksi yang cocok, atau membuat transaksi tanpa mengubah saldo. Batch atomik hanya menjamin keduanya berhasil/gagal bersama, bukan bahwa nilainya benar.
+- Integritas referensi: `walletId`, `toWalletId`, `categoryId`, dan `goalId` tidak diperiksa keberadaan atau kepemilikannya oleh rules. Client bisa menulis ID yang tidak ada.
+- Urutan/keunikan: rules tidak mencegah dua budget untuk kategori yang sama, dua dompet savings untuk goal yang sama, atau ID duplikat secara logis.
+- Waktu server: `createdAt`/`updatedAt`/`deletedAt` adalah string dari client dan bisa dipalsukan. Hanya `expiresAt` pada `ai_action_log` yang dibandingkan dengan `request.time`.
+- Keaslian log AI: `ai_action_log` dibuat dari client, jadi isinya bisa dipalsukan atau tidak lengkap. Rules hanya menjamin create-only dan masa simpan.
+- Filter daftar: client wajib menambahkan `deletedAt == null`. Rules tidak memaksa filter itu.
+- Operasi lintas dokumen: "Hapus semua data" tidak atomik. Client harus menghapus/menandai dokumen satu per satu; kegagalan di tengah jalan meninggalkan data sebagian.
+
+Akibatnya, tanpa backend tepercaya, kebenaran saldo dan konsistensi lintas dokumen bergantung pada kode client yang jujur. "Hitung ulang saldo" adalah jalur pemulihan, bukan jaminan.
