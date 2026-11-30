@@ -9,9 +9,9 @@ Status: kontrak data v2. Security Rules v2 sudah diterapkan di `firestore.rules`
 - Kepemilikan ditentukan oleh path (`request.auth.uid == uid`). Dokumen tidak menyimpan field `userId`.
 - Saldo dompet disimpan di dokumen dompet (`balance`) dan diubah dengan `increment()` dalam satu batch bersama transaksinya. Saldo boleh negatif. Ada tombol "Hitung ulang saldo" untuk rekonsiliasi.
 - Transfer bukan pemasukan atau pengeluaran.
-- Hapus = soft delete. Hapus permanen hanya boleh untuk dokumen yang sudah ditandai terhapus, kecuali `ai_memory` dan `chat_logs`.
+- Hapus = soft delete. Hapus permanen hanya boleh untuk dokumen yang sudah ditandai terhapus, kecuali `ai_memory`, `chat_logs`, dan `ai_action_log` (dengan syarat di bawah).
 - AI menulis ke koleksi yang sama dengan input manual.
-- `ai_action_log` bersifat create-only.
+- `ai_action_log` create-only; delete hanya setelah `expiresAt` atau saat penanda hapus akun aktif.
 
 ## Struktur Firestore
 
@@ -48,6 +48,7 @@ Aturan:
 
 - Create: `deletedAt == null` dan `version == 1`. Kedua field wajib ada.
 - Update biasa: `deletedAt` tetap `null`, `version == resource.version + 1`.
+- `createdAt` tidak boleh berubah pada update mana pun (profil, wallets, categories, transactions, budgets, goals, recurring_rules, debts, ai_memory). Untuk wallet, `type` dan `goalId` juga tidak boleh berubah saat update.
 - Soft delete: `deletedAt` diisi timestamp, `version == resource.version + 1`. Hanya `deletedAt`, `version`, dan `updatedAt` yang boleh berubah.
 - Restore: `deletedAt` kembali `null`, `version == resource.version + 1`. Hanya `deletedAt`, `version`, dan `updatedAt` yang boleh berubah.
 - Dokumen terhapus tidak boleh diubah field lain. Perubahan selain restore ditolak.
@@ -67,12 +68,15 @@ interface Profile {
   displayName: string | null;   // maks 80 karakter
   schemaVersion: 2;
   aiConsentAt: string | null;   // ISO 8601
+  deletionRequestedAt: string | null; // ISO 8601; penanda hapus semua data
   createdAt: string;            // ISO 8601
   updatedAt: string;            // ISO 8601
 }
 ```
 
-Profil tidak memakai `deletedAt`/`version`. Pemilik boleh membuat, membaca, mengubah, dan menghapus dokumen profil (dipakai alur hapus akun).
+Profil tidak memakai `deletedAt`/`version`. Pemilik boleh membuat, membaca, mengubah, dan menghapus dokumen profil (dipakai alur hapus akun). `createdAt` tidak boleh berubah saat update.
+
+`deletionRequestedAt` adalah penanda hapus semua data. Selama field ini terisi (bukan `null`), `ai_action_log` boleh dihapus sebelum `expiresAt` dan aplikasi melanjutkan penghapusan tanpa bootstrap. Jika dokumen profil sudah tidak ada, rules menolak delete `ai_action_log` yang belum kedaluwarsa; karena itu penanda harus diisi sebelum profil dihapus.
 
 ### Wallet
 
@@ -118,7 +122,6 @@ Default Indonesia: Makan & Minum, Transportasi, Belanja, Hiburan, Tagihan, Gaji,
 ```ts
 type TransactionType = 'income' | 'expense' | 'transfer';
 type TransactionSource = 'manual' | 'ai' | 'recurring' | 'import';
-type PaymentMethod = 'QRIS' | 'Cash' | 'Transfer' | 'Debit' | 'OVO' | 'Lainnya';
 
 interface Transaction extends Lifecycle {
   type: TransactionType;
@@ -126,11 +129,11 @@ interface Transaction extends Lifecycle {
   walletId: string;
   toWalletId: string | null;
   categoryId: string | null;
-  note: string | null;
+  note: string | null;          // maks 500 karakter
   date: string;                 // YYYY-MM-DD
   source: TransactionSource;
   description: string;          // 1..280 karakter
-  payment: PaymentMethod;
+  payment: string | null;       // opsional, string bebas maks 40 karakter
   createdAt: string;
   updatedAt: string;
 }
@@ -138,6 +141,8 @@ interface Transaction extends Lifecycle {
 
 Aturan:
 
+- `payment` tidak memakai enum. Nilai bebas (mis. `QRIS`, `Cash`, `Transfer`, `Debit`, `OVO`, `Lainnya`, atau nama lain) selama string dan maks 40 karakter. Boleh `null`/tidak ada.
+- `note` maks 500 karakter.
 - `income` dan `expense`: `categoryId` wajib, `toWalletId` `null`.
 - `transfer`: `walletId` sumber, `toWalletId` tujuan wajib, `categoryId` `null`, sumber != tujuan, `amount > 0`.
 - Tidak ada field `legacyId`.
@@ -180,7 +185,7 @@ interface RecurringRule extends Lifecycle {
   amount: number;               // int > 0
   walletId: string;
   categoryId: string;
-  payment: PaymentMethod;
+  payment: string | null;       // opsional, string bebas maks 40 karakter
   frequency: 'daily' | 'weekly' | 'monthly' | 'yearly';
   interval: number;             // int > 0
   nextRunAt: string;            // YYYY-MM-DD
@@ -239,9 +244,11 @@ interface AiActionLog {
 ```
 
 - Create-only. Update selalu ditolak.
-- Delete hanya boleh jika `request.time` sudah melewati `expiresAt`. Karena itu `expiresAt` disimpan sebagai Firestore `Timestamp`, bukan string, agar bisa dibandingkan langsung dengan `request.time`.
+- Delete diizinkan jika `request.time` sudah melewati `expiresAt`, ATAU profil `users/{uid}` punya `deletionRequestedAt != null`. Rules memakai `get()` pada profil; jika profil tidak ada, delete ditolak (bukan dianggap boleh). Karena itu penanda hapus akun harus diisi sebelum profil dihapus.
+- Karena `expiresAt` dibandingkan langsung dengan `request.time`, field ini disimpan sebagai Firestore `Timestamp`, bukan string.
 - Undo adalah dokumen baru dengan `kind: 'undo'`. Dokumen log lama tidak pernah diubah.
 - `before` dan `after` adalah list, bukan map.
+- Setiap delete memanggil `get()` profil. Tes emulator: batch hapus 10, 20, dan 30 log dengan penanda terisi semuanya diterima (get() pada dokumen profil yang sama tampaknya di-cache). Batas resmi Firestore tetap 20 akses dokumen per batched write; jika ragu di produksi, pecah batch menjadi <=20.
 
 ### Chat Log
 
@@ -256,6 +263,19 @@ interface ChatLog {
 ```
 
 Pemilik boleh create, read, dan hard delete. Update selalu ditolak.
+
+## Hapus Semua Data
+
+Urutan yang disepakati (lihat `CLAUDE.md`):
+
+1. Set `users/{uid}.deletionRequestedAt` ke timestamp.
+2. Hapus dokumen data: soft delete lalu hard delete untuk `wallets`, `categories`, `transactions`, `budgets`, `goals`, `recurring_rules`, dan `debts`.
+3. Hapus `ai_memory` dan `chat_logs` (hard delete).
+4. Hapus `ai_action_log` (boleh sebelum `expiresAt` karena penanda terisi).
+5. Hapus dokumen profil `users/{uid}`.
+6. Hapus akun login.
+
+Selama penanda terisi, `ai_action_log` boleh dihapus sebelum kedaluwarsa dan aplikasi melanjutkan penghapusan tanpa bootstrap. Jangan menghapus profil sebelum `ai_action_log`: setelah profil hilang, delete log yang belum kedaluwarsa ditolak rules.
 
 ## Index
 
@@ -298,12 +318,13 @@ safeSpendable = max(0, saldo tersedia - total sisa budget)
 ## Security Rules
 
 - Semua akses harus login. Kepemilikan ditentukan path: `owns(uid)`.
-- Create memvalidasi `hasOnly` (menolak field ekstra), tipe, enum, panjang, dan nilai.
+- Create memvalidasi `hasOnly` (menolak field ekstra), tipe, enum bila ada, panjang, dan nilai. `payment` bukan enum: opsional, string bebas maks 40 karakter.
+- Update tidak boleh mengubah `createdAt` pada semua dokumen. Wallet juga tidak boleh mengubah `type` dan `goalId`.
 - Dokumen soft-delete memakai siklus create/update/soft delete/restore/hard delete di atas.
-- `ai_memory`: create, read, update, delete oleh pemilik.
+- `ai_memory`: create, read, update, delete oleh pemilik; `createdAt` immutable.
 - `chat_logs`: create, read, delete oleh pemilik; update selalu ditolak.
-- `ai_action_log`: create dan read oleh pemilik; update selalu ditolak; delete hanya setelah `expiresAt`.
-- `users/{uid}` (profil): read, create, update, delete oleh pemilik.
+- `ai_action_log`: create dan read oleh pemilik; update selalu ditolak; delete hanya setelah `expiresAt` atau saat `users/{uid}.deletionRequestedAt` terisi. Rules memakai `get()` profil; profil tidak ada = ditolak.
+- `users/{uid}` (profil): read, create, update, delete oleh pemilik; `deletionRequestedAt` opsional (timestamp string atau `null`); `createdAt` immutable.
 
 ## Batasan Tanpa Backend Tepercaya
 
@@ -312,9 +333,10 @@ Rules tidak bisa menjamin hal-hal berikut:
 - Integritas saldo: client bisa mengubah `balance` tanpa transaksi yang cocok, atau membuat transaksi tanpa mengubah saldo. Batch atomik hanya menjamin keduanya berhasil/gagal bersama, bukan bahwa nilainya benar.
 - Integritas referensi: `walletId`, `toWalletId`, `categoryId`, dan `goalId` tidak diperiksa keberadaan atau kepemilikannya oleh rules. Client bisa menulis ID yang tidak ada.
 - Urutan/keunikan: rules tidak mencegah dua budget untuk kategori yang sama, dua dompet savings untuk goal yang sama, atau ID duplikat secara logis.
-- Waktu server: `createdAt`/`updatedAt`/`deletedAt` adalah string dari client dan bisa dipalsukan. Hanya `expiresAt` pada `ai_action_log` yang dibandingkan dengan `request.time`.
-- Keaslian log AI: `ai_action_log` dibuat dari client, jadi isinya bisa dipalsukan atau tidak lengkap. Rules hanya menjamin create-only dan masa simpan.
+- Waktu server: `createdAt`/`updatedAt`/`deletedAt` adalah string dari client dan bisa dipalsukan saat create; rules hanya mengunci `createdAt` agar tidak berubah saat update. Hanya `expiresAt` pada `ai_action_log` yang dibandingkan dengan `request.time`.
+- Keaslian log AI: `ai_action_log` dibuat dari client, jadi isinya bisa dipalsukan atau tidak lengkap. Rules hanya menjamin create-only dan masa simpan; pemilik bisa mengisi `deletionRequestedAt` untuk menghapus log sebelum kedaluwarsa, jadi audit tidak tamper-evident terhadap pemilik.
+- Batas akses rules: delete `ai_action_log` memanggil `get()` profil. Emulator menerima batch 10/20/30 delete dengan penanda (get() pada dokumen yang sama tampaknya di-cache), tetapi batas resmi Firestore adalah 20 akses dokumen per batched write; pecah batch jika perlu.
 - Filter daftar: client wajib menambahkan `deletedAt == null`. Rules tidak memaksa filter itu.
-- Operasi lintas dokumen: "Hapus semua data" tidak atomik. Client harus menghapus/menandai dokumen satu per satu; kegagalan di tengah jalan meninggalkan data sebagian.
+- Operasi lintas dokumen: "Hapus semua data" tidak atomik. Client harus mengikuti urutan penanda -> data -> `ai_memory`/`chat_logs` -> `ai_action_log` -> profil -> akun login; kegagalan di tengah jalan meninggalkan data sebagian.
 
 Akibatnya, tanpa backend tepercaya, kebenaran saldo dan konsistensi lintas dokumen bergantung pada kode client yang jujur. "Hitung ulang saldo" adalah jalur pemulihan, bukan jaminan.
