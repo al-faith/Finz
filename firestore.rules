@@ -324,10 +324,5 @@ service cloud.firestore {
       allow delete: if owns(resource.data.userId);
     }
 
-    // Temporary compatibility for the current single-document UI. Remove after
-    // the UI is migrated to the typed collections above.
-    match /users/{userId}/app/finz {
-      allow read, write: if owns(userId);
-    }
   }
 }
