@@ -55,8 +55,8 @@ service cloud.firestore {
       return value in ['manual', 'ai', 'recurring', 'import'];
     }
 
-    function isPayment(value) {
-      return value in ['QRIS', 'Cash', 'Transfer', 'Debit', 'OVO', 'Lainnya'];
+    function isOptionalPayment(value) {
+      return value == null || (value is string && value.size() <= 40);
     }
 
     function isFresh(data) {
@@ -99,12 +99,14 @@ service cloud.firestore {
 
     function validProfile(data) {
       return data.keys().hasOnly([
-          'displayName', 'schemaVersion', 'aiConsentAt', 'createdAt', 'updatedAt'
+          'displayName', 'schemaVersion', 'aiConsentAt', 'deletionRequestedAt',
+          'createdAt', 'updatedAt'
         ])
         && (data.get('displayName', null) == null
           || (isString(data.get('displayName', null)) && data.displayName.size() <= 80))
         && data.get('schemaVersion', 0) == 2
         && isOptionalTimestamp(data.get('aiConsentAt', null))
+        && isOptionalTimestamp(data.get('deletionRequestedAt', null))
         && isTimestamp(data.createdAt)
         && isTimestamp(data.updatedAt);
     }
@@ -161,11 +163,12 @@ service cloud.firestore {
         && isId(data.walletId)
         && (data.get('toWalletId', null) == null || isId(data.get('toWalletId', null)))
         && (data.get('categoryId', null) == null || isId(data.get('categoryId', null)))
-        && (data.get('note', null) == null || isString(data.get('note', null)))
+        && (data.get('note', null) == null
+          || (isString(data.get('note', null)) && data.note.size() <= 500))
         && isDate(data.date)
         && isSource(data.source)
         && isString(data.description) && data.description.size() > 0 && data.description.size() <= 280
-        && isPayment(data.payment)
+        && isOptionalPayment(data.get('payment', null))
         && isOptionalTimestamp(data.get('deletedAt', null))
         && isVersion(data.get('version', 0))
         && isTimestamp(data.createdAt)
@@ -217,7 +220,7 @@ service cloud.firestore {
         && isAmount(data.amount)
         && isId(data.walletId)
         && isId(data.categoryId)
-        && isPayment(data.payment)
+        && isOptionalPayment(data.get('payment', null))
         && data.frequency in ['daily', 'weekly', 'monthly', 'yearly']
         && data.interval is int && data.interval > 0
         && isDate(data.nextRunAt)
@@ -286,7 +289,9 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if owns(userId);
       allow create: if owns(userId) && validProfile(request.resource.data);
-      allow update: if owns(userId) && validProfile(request.resource.data);
+      allow update: if owns(userId)
+        && validProfile(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if owns(userId);
 
       match /wallets/{walletId} {
@@ -296,6 +301,9 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validWallet(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.get('goalId', null) == resource.data.get('goalId', null)
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -307,6 +315,7 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validCategory(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -318,6 +327,7 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validTransaction(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -329,6 +339,7 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validBudget(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -340,6 +351,7 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validGoal(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -351,6 +363,7 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validRecurringRule(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -362,6 +375,7 @@ service cloud.firestore {
           && isFresh(request.resource.data);
         allow update: if owns(userId)
           && validDebt(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
           && canSoftUpdate(resource.data, request.resource.data);
         allow delete: if owns(userId) && resource.data.get('deletedAt', null) != null;
       }
@@ -369,7 +383,9 @@ service cloud.firestore {
       match /ai_memory/{memoryId} {
         allow read: if owns(userId);
         allow create: if owns(userId) && validAiMemory(request.resource.data);
-        allow update: if owns(userId) && validAiMemory(request.resource.data);
+        allow update: if owns(userId)
+          && validAiMemory(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if owns(userId);
       }
 
@@ -377,7 +393,11 @@ service cloud.firestore {
         allow read: if owns(userId);
         allow create: if owns(userId) && validAiActionLog(request.resource.data);
         allow update: if false;
-        allow delete: if owns(userId) && request.time > resource.data.expiresAt;
+        allow delete: if owns(userId)
+          && (
+            request.time > resource.data.expiresAt
+            || get(/databases/$(database)/documents/users/$(userId)).data.get('deletionRequestedAt', null) != null
+          );
       }
 
       match /chat_logs/{chatId} {

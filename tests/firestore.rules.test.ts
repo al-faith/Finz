@@ -21,6 +21,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 const ISO = '2026-11-28T00:00:00.000Z';
@@ -82,6 +83,19 @@ async function seedDoc(uid: string, name: string, id: string, data: Record<strin
 async function seedProfile(uid: string, data: Record<string, unknown>) {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'users', uid), data);
+  });
+}
+
+async function seedLogs(count: number, expiresAt: Timestamp = FUTURE) {
+  await seedProfile('alice', profile({ deletionRequestedAt: ISO }));
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    for (let i = 0; i < count; i += 1) {
+      await setDoc(
+        doc(db, 'users', 'alice', 'ai_action_log', `batch-${i}`),
+        actionLog({ expiresAt }),
+      );
+    }
   });
 }
 
@@ -298,7 +312,8 @@ const softSpecs: SoftSpec[] = [
       { label: 'enum type salah', overrides: { type: 'pemasukan' } },
       { label: 'tanggal salah', overrides: { date: '28-11-2026' } },
       { label: 'enum source salah', overrides: { source: 'robot' } },
-      { label: 'enum payment salah', overrides: { payment: 'Bitcoin' } },
+      { label: 'payment terlalu panjang', overrides: { payment: 'x'.repeat(41) } },
+      { label: 'note terlalu panjang', overrides: { note: 'x'.repeat(501) } },
       { label: 'deskripsi kosong', overrides: { description: '' } },
       { label: 'deskripsi terlalu panjang', overrides: { description: 'x'.repeat(281) } },
     ],
@@ -340,6 +355,7 @@ const softSpecs: SoftSpec[] = [
       { label: 'interval nol', overrides: { interval: 0 } },
       { label: 'nextRunAt salah', overrides: { nextRunAt: '01-12-2026' } },
       { label: 'active bukan bool', overrides: { active: 'yes' } },
+      { label: 'payment terlalu panjang', overrides: { payment: 'x'.repeat(41) } },
     ],
     extra: { userId: 'alice' },
     edit: { description: 'Diubah' },
@@ -430,6 +446,17 @@ for (const spec of softSpecs) {
     await assertSucceeds(updateDoc(ref, { ...spec.edit, version: 2 }));
   });
 
+  test(`${spec.name}: createdAt tidak boleh berubah saat update`, async () => {
+    const db = aliceDb();
+    const ref = docRef(db, 'alice', spec.name, 'created-immutable');
+    await assertSucceeds(setDoc(ref, spec.make()));
+
+    await assertFails(
+      updateDoc(ref, { ...spec.edit, createdAt: ISO_LATER, version: 2 }),
+    );
+    await assertSucceeds(updateDoc(ref, { ...spec.edit, version: 2 }));
+  });
+
   test(`${spec.name}: dua penulis basi dengan increment`, async () => {
     const db = aliceDb();
     const ref = docRef(db, 'alice', spec.name, 'increment');
@@ -504,6 +531,25 @@ test('profil: pemilik boleh menghapus dokumen profil', async () => {
   await assertSucceeds(deleteDoc(userDoc(db, 'alice')));
 });
 
+test('profil: createdAt tidak boleh berubah saat update', async () => {
+  const db = aliceDb();
+  await assertSucceeds(setDoc(userDoc(db, 'alice'), profile()));
+  await assertFails(updateDoc(userDoc(db, 'alice'), { createdAt: ISO_LATER }));
+  await assertSucceeds(updateDoc(userDoc(db, 'alice'), { displayName: 'Alice Baru' }));
+});
+
+test('profil: deletionRequestedAt opsional, timestamp string atau null', async () => {
+  const db = aliceDb();
+  await assertSucceeds(setDoc(userDoc(db, 'alice'), profile()));
+  await assertSucceeds(updateDoc(userDoc(db, 'alice'), { deletionRequestedAt: ISO }));
+  await assertSucceeds(updateDoc(userDoc(db, 'alice'), { deletionRequestedAt: null }));
+  await assertFails(updateDoc(userDoc(db, 'alice'), { deletionRequestedAt: 123 }));
+
+  const bob = bobDb();
+  await assertSucceeds(setDoc(userDoc(bob, 'bob'), profile({ deletionRequestedAt: ISO })));
+  await assertFails(setDoc(userDoc(bob, 'bob'), profile({ deletionRequestedAt: 123 })));
+});
+
 test('wallet savings wajib punya goalId', async () => {
   const db = aliceDb();
   await assertFails(
@@ -525,6 +571,20 @@ test('wallet non-savings tidak boleh punya goalId', async () => {
   await assertSucceeds(
     setDoc(docRef(db, 'alice', 'wallets', 'cash-null-goal'), wallet({ goalId: null })),
   );
+});
+
+test('wallet: type dan goalId tidak boleh berubah saat update', async () => {
+  const db = aliceDb();
+  const cashRef = docRef(db, 'alice', 'wallets', 'immutable-cash');
+  await assertSucceeds(setDoc(cashRef, wallet()));
+  await assertFails(updateDoc(cashRef, { type: 'bank', version: 2 }));
+  await assertSucceeds(updateDoc(cashRef, { name: 'Baru', version: 2 }));
+
+  const savingsRef = docRef(db, 'alice', 'wallets', 'immutable-savings');
+  await assertSucceeds(setDoc(savingsRef, wallet({ type: 'savings', goalId: 'goal-a' })));
+  await assertFails(updateDoc(savingsRef, { goalId: 'goal-b', version: 2 }));
+  await assertFails(updateDoc(savingsRef, { type: 'cash', goalId: null, version: 2 }));
+  await assertSucceeds(updateDoc(savingsRef, { name: 'Baru', version: 2 }));
 });
 
 test('transfer ke dan dari savings valid, sumber sama tujuan ditolak', async () => {
@@ -564,6 +624,58 @@ test('transfer ke dan dari savings valid, sumber sama tujuan ditolak', async () 
   );
 });
 
+test('transaksi: payment opsional dan string bebas sampai 40 karakter', async () => {
+  const db = aliceDb();
+  await assertSucceeds(
+    setDoc(docRef(db, 'alice', 'transactions', 'pay-free'), transaction({ payment: 'GoPay' })),
+  );
+  const noPayment = transaction();
+  delete (noPayment as { payment?: unknown }).payment;
+  await assertSucceeds(
+    setDoc(docRef(db, 'alice', 'transactions', 'pay-absent'), noPayment),
+  );
+  await assertSucceeds(
+    setDoc(docRef(db, 'alice', 'transactions', 'pay-40'), transaction({ payment: 'x'.repeat(40) })),
+  );
+  await assertFails(
+    setDoc(
+      docRef(db, 'alice', 'transactions', 'pay-41'),
+      transaction({ payment: 'x'.repeat(41) }),
+    ),
+  );
+});
+
+test('transaksi: note maksimal 500 karakter', async () => {
+  const db = aliceDb();
+  await assertSucceeds(
+    setDoc(docRef(db, 'alice', 'transactions', 'note-500'), transaction({ note: 'x'.repeat(500) })),
+  );
+  await assertFails(
+    setDoc(docRef(db, 'alice', 'transactions', 'note-501'), transaction({ note: 'x'.repeat(501) })),
+  );
+});
+
+test('recurring_rules: payment opsional dan string bebas sampai 40 karakter', async () => {
+  const db = aliceDb();
+  await assertSucceeds(
+    setDoc(
+      docRef(db, 'alice', 'recurring_rules', 'pay-free'),
+      recurringRule({ payment: 'GoPay' }),
+    ),
+  );
+  const noPayment = recurringRule();
+  delete (noPayment as { payment?: unknown }).payment;
+  await assertSucceeds(
+    setDoc(docRef(db, 'alice', 'recurring_rules', 'pay-absent'), noPayment),
+  );
+  await assertFails(
+    setDoc(
+      docRef(db, 'alice', 'recurring_rules', 'pay-41'),
+      recurringRule({ payment: 'x'.repeat(41) }),
+    ),
+  );
+});
+
 test('ai_memory: pemilik create/read/update/delete, hard delete diizinkan', async () => {
   const db = aliceDb();
   await assertSucceeds(setDoc(docRef(db, 'alice', 'ai_memory', 'mem'), aiMemory()));
@@ -571,6 +683,17 @@ test('ai_memory: pemilik create/read/update/delete, hard delete diizinkan', asyn
   await assertSucceeds(getDocs(colRef(db, 'alice', 'ai_memory')));
   await assertSucceeds(updateDoc(docRef(db, 'alice', 'ai_memory', 'mem'), { value: 'detail' }));
   await assertSucceeds(deleteDoc(docRef(db, 'alice', 'ai_memory', 'mem')));
+});
+
+test('ai_memory: createdAt tidak boleh berubah saat update', async () => {
+  const db = aliceDb();
+  await assertSucceeds(setDoc(docRef(db, 'alice', 'ai_memory', 'created'), aiMemory()));
+  await assertFails(
+    updateDoc(docRef(db, 'alice', 'ai_memory', 'created'), { createdAt: ISO_LATER }),
+  );
+  await assertSucceeds(
+    updateDoc(docRef(db, 'alice', 'ai_memory', 'created'), { value: 'baru' }),
+  );
 });
 
 test('ai_memory: nilai/enum/tipe/panjang dan field ekstra ditolak', async () => {
@@ -703,6 +826,75 @@ test('ai_action_log: delete sebelum expiresAt ditolak, sesudah expiresAt sukses'
   const db = aliceDb();
   await assertFails(deleteDoc(docRef(db, 'alice', 'ai_action_log', 'future')));
   await assertSucceeds(deleteDoc(docRef(db, 'alice', 'ai_action_log', 'past')));
+});
+
+test('ai_action_log: delete sebelum expiresAt dengan penanda kosong ditolak', async () => {
+  await seedProfile('alice', profile({ deletionRequestedAt: null }));
+  await seedDoc('alice', 'ai_action_log', 'future-empty-marker', actionLog({ expiresAt: FUTURE }));
+  await assertFails(
+    deleteDoc(docRef(aliceDb(), 'alice', 'ai_action_log', 'future-empty-marker')),
+  );
+});
+
+test('ai_action_log: delete sebelum expiresAt dengan deletionRequestedAt terisi diterima', async () => {
+  await seedProfile('alice', profile({ deletionRequestedAt: ISO }));
+  await seedDoc('alice', 'ai_action_log', 'future-marker', actionLog({ expiresAt: FUTURE }));
+  await assertSucceeds(
+    deleteDoc(docRef(aliceDb(), 'alice', 'ai_action_log', 'future-marker')),
+  );
+});
+
+test('ai_action_log: delete sebelum expiresAt tanpa dokumen profil ditolak', async () => {
+  await seedDoc('alice', 'ai_action_log', 'future-no-profile', actionLog({ expiresAt: FUTURE }));
+  await assertFails(
+    deleteDoc(docRef(aliceDb(), 'alice', 'ai_action_log', 'future-no-profile')),
+  );
+});
+
+test('ai_action_log: setelah expiresAt diterima tanpa penanda', async () => {
+  await seedProfile('alice', profile({ deletionRequestedAt: null }));
+  await seedDoc('alice', 'ai_action_log', 'past-no-marker', actionLog({ expiresAt: PAST }));
+  await assertSucceeds(deleteDoc(docRef(aliceDb(), 'alice', 'ai_action_log', 'past-no-marker')));
+});
+
+test('ai_action_log: setelah profil dihapus tanpa penanda tetap ditolak sebelum expiresAt', async () => {
+  const db = aliceDb();
+  await assertSucceeds(setDoc(userDoc(db, 'alice'), profile({ deletionRequestedAt: null })));
+  await seedDoc('alice', 'ai_action_log', 'future-profile-deleted', actionLog({ expiresAt: FUTURE }));
+  await assertSucceeds(deleteDoc(userDoc(db, 'alice')));
+  await assertFails(
+    deleteDoc(docRef(db, 'alice', 'ai_action_log', 'future-profile-deleted')),
+  );
+});
+
+test('ai_action_log: batch hapus 10 log dengan penanda diterima', async () => {
+  await seedLogs(10);
+  const db = aliceDb();
+  const batch = writeBatch(db);
+  for (let i = 0; i < 10; i += 1) {
+    batch.delete(docRef(db, 'alice', 'ai_action_log', `batch-${i}`));
+  }
+  await assertSucceeds(batch.commit());
+});
+
+test('ai_action_log: batch hapus 20 log dengan penanda diterima', async () => {
+  await seedLogs(20);
+  const db = aliceDb();
+  const batch = writeBatch(db);
+  for (let i = 0; i < 20; i += 1) {
+    batch.delete(docRef(db, 'alice', 'ai_action_log', `batch-${i}`));
+  }
+  await assertSucceeds(batch.commit());
+});
+
+test('ai_action_log: batch hapus 30 log dengan penanda diterima', async () => {
+  await seedLogs(30);
+  const db = aliceDb();
+  const batch = writeBatch(db);
+  for (let i = 0; i < 30; i += 1) {
+    batch.delete(docRef(db, 'alice', 'ai_action_log', `batch-${i}`));
+  }
+  await assertSucceeds(batch.commit());
 });
 
 test('ai_action_log: akses lintas-user dan tanpa auth ditolak', async () => {
