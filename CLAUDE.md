@@ -63,6 +63,12 @@ Email + Google, dengan pemulihan akun dan multi-device. Anonymous auth hanya pin
 - Bahasa UI sederhana, tanpa istilah teknis ("mode perangkat", "AI bawaan", "sinkronisasi", "layanan terhubung"). Satu indikator status AI saja.
 - Dilarang menulis janji yang melanggar aturan biaya/privasi (mis. "dipindah ke paid tier", "tanpa API key", "data tidak dipakai untuk melatih AI").
 - Hormati reduce-motion. Semua teks UI dalam bahasa Indonesia natural.
+- Gerak (motion): rasa tenang, hangat, sesekali menyenangkan di momen kecil. Durasi: umpan balik mikro 120-200ms, transisi layar 250-350ms, bottom sheet sekitar 300ms. Easing lembut (ease-out atau spring ringan). Definisikan token durasi dan easing di tokens.css; jangan menulis angka di komponen.
+- Performa gerak (wajib): animasikan HANYA transform dan opacity. Dilarang menganimasikan width, height, top, left, margin, box-shadow, filter, atau backdrop-filter. Tidak ada backdrop-filter/blur besar. will-change dipakai hemat. Target 60fps di HP kelas menengah; uji dengan CPU throttling 4x. Jangan menganimasikan daftar panjang sekaligus (stagger maksimal beberapa item pertama).
+- Hormati prefers-reduced-motion: semua animasi non-esensial dimatikan atau diganti pudar singkat.
+- Library animasi dilarang kecuali ada alasan kuat; CSS dulu. Bila diperlukan, cek ukuran dan lisensi, lalu lazy-load dan minta persetujuan sebelum memasang. Ukuran bundle tidak boleh naik signifikan dari animasi.
+- Transisi antarhalaman (mis. View Transitions API) hanya bila dukungannya terverifikasi di WebView target; wajib ada cadangan tanpa animasi.
+- Perayaan (mis. target tercapai) hanya sekali, singkat, tanpa konfeti berlebihan.
 
 ## Alur produk
 - Tombol "Catat transaksi" dan tombol + tengah SELALU membuka form manual (bottom sheet): nominal besar + keypad angka, pilih Pengeluaran/Pemasukan/Transfer, kategori (chip), dompet, tanggal (default hari ini), catatan. Maks 3 ketukan untuk kasus umum. Di dalam sheet ada pintasan kecil "Catat pakai Sen", sebagai pilihan, bukan jalur paksa.
