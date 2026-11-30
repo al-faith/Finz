@@ -292,5 +292,5 @@ Implementasi ada di `finz/lib/data/money.ts` dan diuji di `tests/money.test.ts`.
 
 ## Catatan Data Lama
 
-Mulai bersih di model v2. Snapshot data lama ada di commit `a9fc678`. Tidak ada export, backup, atau migrasi data lama. Data demo memakai nama netral; placeholder UI `Fenty` akan diganti saat implementasi.
+Mulai bersih di model v2. Snapshot data lama ada di commit `a9fc678`. Tidak ada export, backup, atau migrasi data lama. Data demo memakai nama netral; placeholder UI `Sahabat` akan diganti saat implementasi.
 
