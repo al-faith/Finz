@@ -67,29 +67,29 @@ Tidak ada langkah Cloud Functions. Folder `functions/` memang tidak dipakai.
 
 ## Struktur Data
 
-Semua koleksi berada di root Firestore. Setiap dokumen menyimpan `userId`, kecuali `profiles/{uid}` yang memakai UID sebagai document ID.
+Data berada di subkoleksi `users/{uid}/...`; profil memakai UID sebagai document ID. Tidak ada field `userId` di dokumen.
 
 ```text
-profiles/{uid}
-wallets/{walletId}
-categories/{categoryId}
-transactions/{transactionId}
-budgets/{budgetId}
-goals/{goalId}
-recurring_rules/{ruleId}
-debts/{debtId}
-ai_memory/{memoryId}
-ai_action_log/{actionId}
-chat_logs/{chatId}
+users/{uid}
+users/{uid}/wallets/{walletId}
+users/{uid}/categories/{categoryId}
+users/{uid}/transactions/{transactionId}
+users/{uid}/budgets/{budgetId}
+users/{uid}/goals/{goalId}
+users/{uid}/recurring_rules/{ruleId}
+users/{uid}/debts/{debtId}
+users/{uid}/ai_memory/{memoryId}
+users/{uid}/ai_action_log/{actionId}
+users/{uid}/chat_logs/{chatId}
 ```
 
 Field penting:
 
-- `transactions`: `type` (`income`, `expense`, `transfer`), `amount` integer positif, `walletId`, `toWalletId`, `categoryId`, `note`, `date` (`YYYY-MM-DD`), `source`, `description`, `payment`, `createdAt`, `updatedAt`.
-- `wallets`: `name`, `type`, `openingBalance`, `currency: IDR`, `archived`, `sortOrder`.
-- `categories`: `name`, `type`, `icon`, `color`, `isDefault`, `archived`.
-- `budgets`: `categoryId`, `monthlyLimit`.
-- `goals`: `title`, `targetAmount`, `currentAmount`, `deadline`, `status`.
+- `transactions`: `type` (`income`, `expense`, `transfer`), `amount` integer positif, `walletId`, `toWalletId`, `categoryId`, `note`, `date` (`YYYY-MM-DD`), `source`, `description`, `payment`, `deletedAt`, `version`, `createdAt`, `updatedAt`.
+- `wallets`: `name`, `type`, `balance`, `currency: IDR`, `archived`, `sortOrder`, `goalId`, `deletedAt`, `version`.
+- `categories`: `name`, `type`, `icon`, `color`, `isDefault`, `archived`, `deletedAt`, `version`. Kategori `saldo-awal` bertipe income dan disembunyikan dari pilihan.
+- `budgets`: `categoryId`, `monthlyLimit`, `deletedAt`, `version`.
+- `goals`: `title`, `targetAmount`, `deadline`, `status`, `deletedAt`, `version`; terkumpul dihitung dari saldo dompet `savings` dengan `goalId` yang sama.
 - `ai_action_log`: append-only, `before`, `after`, `kind`, `originActionId`, `createdAt`, `expiresAt`. Rules menolak update dan delete.
 - `chat_logs`: log percakapan user dan AI; bisa dihapus user.
 

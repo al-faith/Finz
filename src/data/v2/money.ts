@@ -1,3 +1,4 @@
+import { isOpeningBalanceCategory } from './defaults.ts';
 import type { Budget, Goal, Transaction, Wallet } from './models.ts';
 
 export interface PeriodSummary {
@@ -114,6 +115,16 @@ export function goalCollected(goal: Goal, wallets: readonly Wallet[]): number {
   }, 0);
 }
 
+export function canCloseGoal(goal: Goal, wallets: readonly Wallet[]): boolean {
+  return wallets
+    .filter((wallet) => wallet.type === 'savings' && wallet.deletedAt == null && wallet.goalId === goal.id)
+    .every((wallet) => wallet.balance === 0);
+}
+
+export function canArchiveSavingsWallet(wallet: Wallet): boolean {
+  return wallet.type !== 'savings' || wallet.deletedAt != null || wallet.balance === 0;
+}
+
 export function summarizePeriod(transactions: readonly Transaction[], startDate: string, endDate: string): PeriodSummary {
   let income = 0;
   let expense = 0;
@@ -122,6 +133,7 @@ export function summarizePeriod(transactions: readonly Transaction[], startDate:
 
   for (const transaction of transactions) {
     if (transaction.deletedAt != null) continue;
+    if (isOpeningBalanceCategory(transaction.categoryId)) continue;
     if (transaction.date < startDate || transaction.date > endDate) continue;
     if (transaction.type === 'income') income += transaction.amount;
     if (transaction.type === 'expense') expense += transaction.amount;
@@ -173,6 +185,7 @@ export function averageDailyExpense(transactions: readonly Transaction[], today:
 export function remainingBudget(budget: Budget, transactions: readonly Transaction[], startDate: string, endDate: string): number {
   const spent = transactions.reduce((total, transaction) => {
     if (transaction.deletedAt != null) return total;
+    if (isOpeningBalanceCategory(transaction.categoryId)) return total;
     if (transaction.type !== 'expense') return total;
     if (transaction.categoryId !== budget.categoryId) return total;
     if (transaction.date < startDate || transaction.date > endDate) return total;

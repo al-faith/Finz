@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { OPENING_BALANCE_CATEGORY_ID, selectableCategories } from '../src/data/v2/defaults.ts';
 import type { Budget, Goal, Transaction, Wallet } from '../src/data/v2/models.ts';
 import {
   averageDailyExpense,
   availableBalance,
+  canArchiveSavingsWallet,
+  canCloseGoal,
   deleteDeltas,
   editDeltas,
   elapsedDaysInMonth,
@@ -281,6 +284,55 @@ test('goalCollected menjumlahkan dompet savings yang cocok dan aktif', () => {
   assert.equal(goalCollected(target, wallets), 750000);
 });
 
+test('saldo awal 5.000.000 tidak muncul di pemasukan bulan ini tetapi muncul di saldo', () => {
+  const opening = transaction({
+    id: 't_opening',
+    type: 'income',
+    amount: 5000000,
+    walletId: walletCash.id,
+    categoryId: OPENING_BALANCE_CATEGORY_ID,
+    note: 'Saldo awal',
+    date: '2026-11-01',
+  });
+  const rows = [opening];
+
+  const summary = summarizePeriod(rows, '2026-11-01', '2026-11-30');
+  assert.equal(summary.income, 0);
+  assert.equal(summary.expense, 0);
+  assert.equal(summary.transferIn, 0);
+  assert.equal(summary.transferOut, 0);
+  assert.equal(summary.savingsRate, 0);
+  assert.equal(averageDailyExpense(rows, '2026-11-10'), 0);
+  assert.equal(projectedMonthlyExpense(rows, '2026-11-10'), 0);
+  assert.equal(remainingBudget(budget(), rows, '2026-11-01', '2026-11-30'), 300000);
+  assert.equal(recomputeBalance(walletCash, rows), 5000000);
+  assert.deepEqual(selectableCategories([{ id: OPENING_BALANCE_CATEGORY_ID }, { id: 'category_food' }]), [
+    { id: 'category_food' },
+  ]);
+});
+
+test('canCloseGoal hanya mengizinkan goal tanpa kantong atau dengan saldo nol', () => {
+  const target = goal({ id: 'goal_a' });
+
+  assert.equal(canCloseGoal(target, []), true);
+  assert.equal(canCloseGoal(target, [wallet({ id: 'savings_a', type: 'savings', goalId: 'goal_a', balance: 0 })]), true);
+  assert.equal(canCloseGoal(target, [wallet({ id: 'savings_a', type: 'savings', goalId: 'goal_a', balance: 250000 })]), false);
+  assert.equal(
+    canCloseGoal(target, [
+      wallet({ id: 'savings_a1', type: 'savings', goalId: 'goal_a', balance: 0 }),
+      wallet({ id: 'savings_a2', type: 'savings', goalId: 'goal_a', balance: 1 }),
+    ]),
+    false,
+  );
+  assert.equal(canCloseGoal(target, [wallet({ id: 'savings_b', type: 'savings', goalId: 'goal_b', balance: 900000 })]), true);
+});
+
+test('canArchiveSavingsWallet hanya mengizinkan kantong savings dengan saldo nol', () => {
+  assert.equal(canArchiveSavingsWallet(wallet({ id: 'savings_a', type: 'savings', balance: 0 })), true);
+  assert.equal(canArchiveSavingsWallet(wallet({ id: 'savings_a', type: 'savings', balance: 1 })), false);
+  assert.equal(canArchiveSavingsWallet(wallet({ id: 'cash_a', type: 'cash', balance: 500000 })), true);
+});
+
 test('transfer tidak dihitung sebagai pemasukan atau pengeluaran dan transaksi terhapus diabaikan', () => {
   const rows = [
     transaction({ id: 't1', type: 'income', amount: 100000, walletId: walletCash.id, date: '2026-11-02' }),
@@ -363,8 +415,22 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-test('200 operasi acak deterministik (seed 20261201) menjaga saldo bertahap = recomputeBalance', () => {
-  const SEED = 20261201;
+function oracleBalance(transactions: readonly Transaction[], walletId: string): number {
+  let total = 0;
+  for (const item of transactions) {
+    if (item.deletedAt != null) continue;
+    if (item.type === 'income' && item.walletId === walletId) total += item.amount;
+    if (item.type === 'expense' && item.walletId === walletId) total -= item.amount;
+    if (item.type === 'transfer') {
+      if (item.walletId === walletId) total -= item.amount;
+      if (item.toWalletId === walletId) total += item.amount;
+    }
+  }
+  return total;
+}
+
+function runRandomOracle(seed: number): void {
+  const SEED = seed;
   const OPERATIONS = 200;
   const random = mulberry32(SEED);
   const wallets = [walletCash, walletBank, walletSavings];
@@ -483,10 +549,31 @@ test('200 operasi acak deterministik (seed 20261201) menjaga saldo bertahap = re
     }
 
     for (const item of wallets) {
+      const oracle = oracleBalance(transactions, item.id);
       const expected = recomputeBalance(walletById.get(item.id)!, transactions);
-      assert.equal(balances.get(item.id), expected, `op ${index} (${label}) wallet ${item.id}`);
+      assert.equal(balances.get(item.id), oracle, `op ${index} (${label}) oracle wallet ${item.id}`);
+      assert.equal(expected, oracle, `op ${index} (${label}) recompute wallet ${item.id}`);
     }
+
+    const totalWallet = wallets.reduce((sum, item) => sum + (balances.get(item.id) ?? 0), 0);
+    const activeIncome = transactions.reduce(
+      (sum, item) => (item.deletedAt == null && item.type === 'income' ? sum + item.amount : sum),
+      0,
+    );
+    const activeExpense = transactions.reduce(
+      (sum, item) => (item.deletedAt == null && item.type === 'expense' ? sum + item.amount : sum),
+      0,
+    );
+    assert.equal(totalWallet, activeIncome - activeExpense, `op ${index} (${label}) invarian total saldo`);
   }
 
   console.log(`random seed=${SEED} operations=${OPERATIONS} wallets=${wallets.length}`);
+}
+
+test('200 operasi acak deterministik (seed 20261201) menjaga oracle dan invarian saldo', () => {
+  runRandomOracle(20261201);
+});
+
+test('200 operasi acak deterministik (seed 20261202) menjaga oracle dan invarian saldo', () => {
+  runRandomOracle(20261202);
 });

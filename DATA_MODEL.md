@@ -115,7 +115,7 @@ interface Category extends Lifecycle {
 }
 ```
 
-Default Indonesia: Makan & Minum, Transportasi, Belanja, Hiburan, Tagihan, Gaji, Penghasilan lain, Lainnya.
+Default Indonesia: Makan & Minum, Transportasi, Belanja, Hiburan, Tagihan, Gaji, Penghasilan lain, Lainnya, dan Saldo awal. Kategori `Saldo awal` memakai ID tetap `saldo-awal`, bertipe `income`, dan disembunyikan dari pilihan kategori biasa.
 
 ### Transaction
 
@@ -175,6 +175,12 @@ interface Goal extends Lifecycle {
 ```
 
 Goal tidak menyimpan `currentAmount`. Nilai "terkumpul" adalah `balance` dompet `savings` yang menunjuk ke goal ini (`wallets.goalId == goalId`).
+
+Goal tidak bisa dihapus, dibatalkan, atau diselesaikan selama masih ada dompet `savings` aktif dengan `goalId` tersebut dan `balance != 0`. Dompet `savings` juga tidak boleh di-soft-delete saat `balance != 0`. Untuk mengosongkan kantong: transfer ke dompet lain ("Tarik ke dompet") atau catat expense langsung dari dompet `savings` ("Pakai untuk belanja"). Expense dari dompet `savings` DIIZINKAN. Karena rules tidak bisa menegakkan aturan saldo ini, semua jalur wajib memakai fungsi murni `canCloseGoal(goal, wallets)` dan `canArchiveSavingsWallet(wallet)`.
+
+### Saldo Awal
+
+"Saldo awal" BUKAN pendapatan. Saldo awal dicatat sebagai transaksi `income` dengan `categoryId = 'saldo-awal'`, kategori default bawaan dengan ID tetap yang disembunyikan dari pilihan kategori. Transaksi ini tetap dihitung ke saldo dompet, tetapi dikecualikan dari "Pemasukan bulan ini", arus kas, rasio tabungan, rata-rata pengeluaran, dan proyeksi bulanan. Model v2 tidak punya field `openingBalance`; data lama hanya data uji dan tidak dimigrasikan.
 
 ### Recurring Rule
 
@@ -316,9 +322,11 @@ restore = terapkan lagi delta transaksi
 recomputeBalance(wallet, transaksi) = mulai dari 0, jumlahkan delta semua transaksi aktif
 ```
 
-Tidak ada konsep transaksi masa depan di MVP: transaksi bertanggal masa depan tetap dihitung ke saldo. Saldo tersimpan di dokumen dompet dan tombol "Hitung ulang saldo" memakai aturan yang sama; rekonsiliasi mulai dari nol dan tidak memakai saldo awal tersembunyi. Model v2 tidak punya field `openingBalance`; saldo awal dicatat sebagai transaksi `income` dengan catatan "Saldo awal".
+Tidak ada konsep transaksi masa depan di MVP: transaksi bertanggal masa depan tetap dihitung ke saldo. Saldo tersimpan di dokumen dompet dan tombol "Hitung ulang saldo" memakai aturan yang sama; rekonsiliasi mulai dari nol dan tidak memakai saldo awal tersembunyi. Model v2 tidak punya field `openingBalance`; saldo awal dicatat sebagai transaksi `income` berkategori `saldo-awal`.
 
 Perubahan saldo dilakukan dengan `increment()` dalam batch/transaksi yang sama dengan dokumen transaksi. "Hitung ulang saldo" menghitung ulang dari riwayat transaksi untuk rekonsiliasi.
+
+Ringkasan bulanan (pemasukan, pengeluaran, arus kas, rasio tabungan, rata-rata, dan proyeksi) mengecualikan transaksi berkategori `saldo-awal`. Saldo dompet tetap memakai transaksi tersebut.
 
 Perhitungan budget dan proyeksi:
 
@@ -329,13 +337,11 @@ projectedMonthlyExpense = averageDailyExpense * jumlah hari bulan ini
 safeSpendable = max(0, saldo tersedia - total sisa budget)
 ```
 
-## Pertanyaan terbuka
+## Goal dan Kantong Tabungan
 
-Belum diputuskan: apa yang terjadi pada uang di kantong `savings` saat goal dihapus, dibatalkan, atau selesai. Rules tidak memeriksa keberadaan `goalId`, jadi ketiga opsi berikut sama-sama mungkin secara teknis.
+Keputusan: kunci goal yang masih punya kantong aktif. Goal tidak boleh dihapus, dibatalkan, atau diselesaikan selama saldo kantong != 0. Kantong `savings` juga tidak boleh di-soft-delete saat saldonya != 0. Untuk mengosongkan, user memilih "Tarik ke dompet" (transfer ke dompet lain) atau "Pakai untuk belanja" (expense langsung dari dompet `savings`; diizinkan). Dengan begitu tidak ada kantong yatim dan uang tidak hilang.
 
-1. **Kunci goal yang masih punya kantong aktif.** Goal tidak boleh dihapus/dibatalkan/diselesaikan sampai saldo kantong dikosongkan atau kantong di-soft-delete. Konsekuensi: tidak ada kantong yatim, tetapi user harus menarik dana atau menutup kantong lebih dulu; UI butuh alur khusus.
-2. **Pertahankan kantong dan saldo, lepaskan dari goal.** Goal dihapus/dibatalkan/diselesaikan, kantong `savings` serta saldonya tetap ada; jika goal dihapus, `goalId` menjadi yatim karena rules tidak memeriksa referensi. Konsekuensi: uang tidak hilang dan tetap di "Di tabungan", tetapi UI harus menangani kantong tanpa goal dan laporan goal tidak bisa memakai `goalCollected`.
-3. **Pindahkan saldo lalu tutup kantong.** Sebelum goal dihapus/dibatalkan/diselesaikan, saldo kantong ditransfer ke dompet non-savings pilihan user, lalu kantong di-soft-delete atau diarsipkan. Konsekuensi: saldo kembali ke "Saldo tersedia" dan tidak ada kantong yatim, tetapi butuh konfirmasi, tujuan transfer, dan jejak audit; keputusan ini juga menentukan apakah goal selesai masih boleh menyimpan riwayat tabungan.
+Karena rules tidak memeriksa saldo maupun keberadaan `goalId`, aturan ini ditegakkan oleh fungsi murni `canCloseGoal(goal, wallets)` dan `canArchiveSavingsWallet(wallet)`. Semua jalur hapus/batal/selesai goal dan soft-delete/arsip kantong WAJIB memakai fungsi tersebut.
 
 ## Security Rules
 
@@ -348,11 +354,12 @@ Belum diputuskan: apa yang terjadi pada uang di kantong `savings` saat goal diha
 - `ai_action_log`: create dan read oleh pemilik; update selalu ditolak; delete hanya setelah `expiresAt` atau saat `users/{uid}.deletionRequestedAt` terisi. Rules memakai `get()` profil; profil tidak ada = ditolak.
 - `users/{uid}` (profil): read, create, update, delete oleh pemilik; `deletionRequestedAt` opsional (timestamp string atau `null`); `createdAt` immutable.
 
-## Batasan Tanpa Backend Tepercaya
+## Yang Tidak Dijamin Rules
 
 Rules tidak bisa menjamin hal-hal berikut:
 
 - Integritas saldo: client bisa mengubah `balance` tanpa transaksi yang cocok, atau membuat transaksi tanpa mengubah saldo. Batch atomik hanya menjamin keduanya berhasil/gagal bersama, bukan bahwa nilainya benar. "Hitung ulang saldo" memakai semua transaksi aktif tanpa memandang tanggal, termasuk transaksi bertanggal masa depan.
+- Penutupan goal dan kantong: rules tidak memeriksa saldo kantong atau keberadaan `goalId`, jadi aturan "goal/kantong hanya boleh ditutup saat saldo 0" wajib ditegakkan client lewat `canCloseGoal(goal, wallets)` dan `canArchiveSavingsWallet(wallet)` di semua jalur hapus, batal, selesai, soft-delete, dan arsip.
 - Integritas referensi: `walletId`, `toWalletId`, `categoryId`, dan `goalId` tidak diperiksa keberadaan atau kepemilikannya oleh rules. Client bisa menulis ID yang tidak ada.
 - Urutan/keunikan: rules tidak mencegah dua budget untuk kategori yang sama, dua dompet savings untuk goal yang sama, atau ID duplikat secara logis.
 - Waktu server: `createdAt`/`updatedAt`/`deletedAt` adalah string dari client dan bisa dipalsukan saat create; rules hanya mengunci `createdAt` agar tidak berubah saat update. Hanya `expiresAt` pada `ai_action_log` yang dibandingkan dengan `request.time`.
