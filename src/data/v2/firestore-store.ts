@@ -56,6 +56,8 @@ import {
   type Wallet,
 } from './models.ts';
 
+const MAX_BATCH_WRITES = 500;
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -215,50 +217,39 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   async ensureBootstrap(userId: string, displayName: string | null): Promise<BootstrapResult> {
-    const profileReference = this.profileDocument(userId);
-    const profileSnapshot = await getDoc(profileReference);
-    const timestamp = nowIso();
-    const batch = writeBatch(this.database);
-    let writes = 0;
-
-    const profile: Profile = profileSnapshot.exists()
-      ? (profileSnapshot.data() as Profile)
-      : {
-          displayName,
-          schemaVersion: FINZ_SCHEMA_VERSION,
-          aiConsentAt: null,
-          deletionRequestedAt: null,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        };
-    if (!profileSnapshot.exists()) {
-      batch.set(profileReference, profile);
-      writes += 1;
+    const existing = await this.getProfile(userId);
+    if (existing) {
+      if (existing.deletionRequestedAt != null) return { kind: 'wipe-pending' };
+      return { kind: 'ready', profile: existing, created: false };
     }
+
+    const operations = 1 + DEFAULT_CATEGORIES.length + DEFAULT_WALLETS.length;
+    if (operations > MAX_BATCH_WRITES) {
+      throw new Error(`Bootstrap membutuhkan ${operations} tulis, melebihi batas batch ${MAX_BATCH_WRITES}.`);
+    }
+
+    const timestamp = nowIso();
+    const profileReference = this.profileDocument(userId);
+    const profile: Profile = {
+      displayName,
+      schemaVersion: FINZ_SCHEMA_VERSION,
+      aiConsentAt: null,
+      deletionRequestedAt: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const batch = writeBatch(this.database);
+    batch.set(profileReference, profile);
 
     for (const category of DEFAULT_CATEGORIES) {
-      const reference = doc(this.database, categoryPath(userId, category.id));
-      if (!(await getDoc(reference)).exists()) {
-        batch.set(reference, categoryPayload(category, timestamp));
-        writes += 1;
-      }
+      batch.set(doc(this.database, categoryPath(userId, category.id)), categoryPayload(category, timestamp));
     }
-
     for (const wallet of DEFAULT_WALLETS) {
-      const reference = doc(this.database, walletPath(userId, wallet.id));
-      if (!(await getDoc(reference)).exists()) {
-        batch.set(reference, walletPayload(wallet, timestamp));
-        writes += 1;
-      }
+      batch.set(doc(this.database, walletPath(userId, wallet.id)), walletPayload(wallet, timestamp));
     }
 
-    if (writes > 0) await batch.commit();
-
-    const [wallets, categories] = await Promise.all([
-      this.listWallets(userId),
-      this.listCategories(userId),
-    ]);
-    return { profile, wallets, categories };
+    await batch.commit();
+    return { kind: 'ready', profile, created: true };
   }
 
   async updateProfile(

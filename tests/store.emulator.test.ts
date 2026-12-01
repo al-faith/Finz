@@ -1,4 +1,4 @@
-import test, { after, before, beforeEach } from 'node:test';
+import test, { after, before, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, doc, getDocs, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, updateDoc } from 'firebase/firestore';
 
 import { createFirestoreFinzDataStore } from '../src/data/v2/firestore-store.ts';
 import { goalCollected } from '../src/data/v2/money.ts';
@@ -85,15 +85,18 @@ function goal(overrides: Partial<NewGoal> = {}): NewGoal {
   };
 }
 
-test('bootstrap dua kali idempoten dan memakai ID default deterministik', async () => {
+test('bootstrap baru membuat profil dan semua default dalam satu batch', async () => {
   const store = storeFor();
-  const first = await store.ensureBootstrap(ALICE, 'Alice');
-  const second = await store.ensureBootstrap(ALICE, 'Alice');
+  const result = await store.ensureBootstrap(ALICE, 'Alice');
+  assert.equal(result.kind, 'ready');
+  if (result.kind !== 'ready') return;
 
-  assert.equal(first.profile.displayName, 'Alice');
-  assert.deepEqual(second, first);
-  assert.deepEqual(second.wallets.map((item) => item.id).sort(), ['wallet_bank', 'wallet_cash', 'wallet_ewallet']);
-  assert.deepEqual(second.categories.map((item) => item.id).sort(), [
+  assert.equal(result.created, true);
+  assert.equal(result.profile.displayName, 'Alice');
+  const wallets = await store.listWallets(ALICE);
+  const categories = await store.listCategories(ALICE);
+  assert.deepEqual(wallets.map((item) => item.id).sort(), ['wallet_bank', 'wallet_cash', 'wallet_ewallet']);
+  assert.deepEqual(categories.map((item) => item.id).sort(), [
     'category_bills',
     'category_entertainment',
     'category_food',
@@ -104,7 +107,71 @@ test('bootstrap dua kali idempoten dan memakai ID default deterministik', async 
     'category_transport',
     'saldo-awal',
   ]);
-  assert.equal(second.wallets.every((item) => item.balance === 0), true);
+  assert.equal(wallets.every((item) => item.balance === 0 && item.version === 1), true);
+  assert.equal(categories.every((item) => item.version === 1), true);
+});
+
+test('bootstrap profil aktif hanya membaca satu dokumen dan tetap idempoten', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+
+  const before = await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    const profile = await getDoc(doc(database, 'users', ALICE));
+    const wallets = await getDocs(collection(database, 'users', ALICE, 'wallets'));
+    const categories = await getDocs(collection(database, 'users', ALICE, 'categories'));
+    return {
+      profile: profile.data(),
+      wallets: wallets.docs.map((item) => ({ id: item.id, ...item.data() })),
+      categories: categories.docs.map((item) => ({ id: item.id, ...item.data() })),
+    };
+  });
+
+  const spy = mock.method(store, 'getProfile');
+  try {
+    const second = await store.ensureBootstrap(ALICE, 'Alice');
+    assert.equal(spy.mock.callCount(), 1);
+    assert.equal(second.kind, 'ready');
+    if (second.kind !== 'ready') return;
+    assert.equal(second.created, false);
+  } finally {
+    spy.mock.restore();
+  }
+
+  const after = await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    const profile = await getDoc(doc(database, 'users', ALICE));
+    const wallets = await getDocs(collection(database, 'users', ALICE, 'wallets'));
+    const categories = await getDocs(collection(database, 'users', ALICE, 'categories'));
+    return {
+      profile: profile.data(),
+      wallets: wallets.docs.map((item) => ({ id: item.id, ...item.data() })),
+      categories: categories.docs.map((item) => ({ id: item.id, ...item.data() })),
+    };
+  });
+  assert.deepEqual(after, before);
+});
+
+test('bootstrap dengan wipe pending tidak membuat apa pun', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    await updateDoc(doc(database, 'users', ALICE), { deletionRequestedAt: new Date().toISOString() });
+    await deleteDoc(doc(database, 'users', ALICE, 'wallets', 'wallet_cash'));
+  });
+
+  const result = await store.ensureBootstrap(ALICE, 'Alice');
+  assert.deepEqual(result, { kind: 'wipe-pending' });
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    const wallets = await getDocs(collection(database, 'users', ALICE, 'wallets'));
+    const categories = await getDocs(collection(database, 'users', ALICE, 'categories'));
+    assert.equal(wallets.size, 2);
+    assert.equal(categories.size, 9);
+  });
 });
 
 test('pemasukan, pengeluaran, dan transfer mengubah saldo dompet secara atomik', async () => {

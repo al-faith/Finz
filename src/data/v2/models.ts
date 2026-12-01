@@ -262,11 +262,17 @@ export interface TransactionFilters {
   limit?: number;
 }
 
-export interface BootstrapResult {
+export interface BootstrapReady {
+  kind: 'ready';
   profile: Profile;
-  wallets: Wallet[];
-  categories: Category[];
+  created: boolean;
 }
+
+export interface BootstrapWipePending {
+  kind: 'wipe-pending';
+}
+
+export type BootstrapResult = BootstrapReady | BootstrapWipePending;
 
 export function userPath(uid: string): string {
   return `users/${uid}`;
