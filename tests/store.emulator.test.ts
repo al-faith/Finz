@@ -6,9 +6,9 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, updateDoc, type Firestore } from 'firebase/firestore';
 
-import { createFirestoreFinzDataStore } from '../src/data/v2/firestore-store.ts';
+import { createFirestoreFinzDataStore, GoalHasBalanceError } from '../src/data/v2/firestore-store.ts';
 import { goalCollected } from '../src/data/v2/money.ts';
 import type { NewGoal, NewTransaction, Wallet } from '../src/data/v2/models.ts';
 import { seedDemoData } from '../src/data/v2/seed.ts';
@@ -53,6 +53,21 @@ function balanceOf(wallets: readonly Wallet[], id: string): number {
   const wallet = wallets.find((item) => item.id === id);
   assert.ok(wallet, `dompet ${id} tidak ditemukan`);
   return wallet.balance;
+}
+
+async function adminRead<T>(read: (database: Firestore) => Promise<T>): Promise<T> {
+  let result!: T;
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    result = await read(context.firestore());
+  });
+  return result;
+}
+
+async function adminData(path: string[]): Promise<Record<string, unknown> | undefined> {
+  return adminRead(async (database) => {
+    const snapshot = await getDoc(doc(database, path.join('/')));
+    return snapshot.data();
+  });
 }
 
 function transaction(overrides: Partial<NewTransaction> = {}): NewTransaction {
@@ -115,8 +130,7 @@ test('bootstrap profil aktif hanya membaca satu dokumen dan tetap idempoten', as
   const store = storeFor();
   await store.ensureBootstrap(ALICE, 'Alice');
 
-  const before = await testEnv.withSecurityRulesDisabled(async (context) => {
-    const database = context.firestore();
+  const snapshot = () => adminRead(async (database) => {
     const profile = await getDoc(doc(database, 'users', ALICE));
     const wallets = await getDocs(collection(database, 'users', ALICE, 'wallets'));
     const categories = await getDocs(collection(database, 'users', ALICE, 'categories'));
@@ -127,6 +141,7 @@ test('bootstrap profil aktif hanya membaca satu dokumen dan tetap idempoten', as
     };
   });
 
+  const before = await snapshot();
   const spy = mock.method(store, 'getProfile');
   try {
     const second = await store.ensureBootstrap(ALICE, 'Alice');
@@ -138,17 +153,7 @@ test('bootstrap profil aktif hanya membaca satu dokumen dan tetap idempoten', as
     spy.mock.restore();
   }
 
-  const after = await testEnv.withSecurityRulesDisabled(async (context) => {
-    const database = context.firestore();
-    const profile = await getDoc(doc(database, 'users', ALICE));
-    const wallets = await getDocs(collection(database, 'users', ALICE, 'wallets'));
-    const categories = await getDocs(collection(database, 'users', ALICE, 'categories'));
-    return {
-      profile: profile.data(),
-      wallets: wallets.docs.map((item) => ({ id: item.id, ...item.data() })),
-      categories: categories.docs.map((item) => ({ id: item.id, ...item.data() })),
-    };
-  });
+  const after = await snapshot();
   assert.deepEqual(after, before);
 });
 
@@ -261,8 +266,68 @@ test('goal membuat kantong savings, deposit, withdraw, dan menjaga saldo saat di
   assert.equal(balanceOf(emptied, created.wallet.id), 0);
   assert.equal(balanceOf(emptied, 'wallet_cash'), 1_000_000);
 
+  const beforeDeleteGoal = await adminData(['users', ALICE, 'goals', created.goal.id]);
+  const beforeDeleteWallet = await adminData(['users', ALICE, 'wallets', created.wallet.id]);
   await store.deleteGoal(ALICE, created.goal.id);
   assert.equal((await store.listGoals(ALICE)).length, 0);
+  const remainingWallets = await store.listWallets(ALICE);
+  assert.equal(remainingWallets.some((item) => item.id === created.wallet.id), false);
+  assert.equal(remainingWallets.some((item) => item.goalId === created.goal.id), false);
+
+  const deletedGoal = await adminData(['users', ALICE, 'goals', created.goal.id]);
+  const deletedWallet = await adminData(['users', ALICE, 'wallets', created.wallet.id]);
+  assert.notEqual(deletedGoal?.deletedAt, null);
+  assert.notEqual(deletedWallet?.deletedAt, null);
+  assert.equal(deletedGoal?.version, Number(beforeDeleteGoal?.version) + 1);
+  assert.equal(deletedWallet?.version, Number(beforeDeleteWallet?.version) + 1);
+});
+
+test('hapus goal bersaldo ditolak tanpa perubahan', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+  await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+  const created = await store.createGoal(ALICE, goal());
+  await store.depositToGoal(ALICE, created.goal.id, 'wallet_bank', 500_000);
+
+  const beforeGoal = await adminData(['users', ALICE, 'goals', created.goal.id]);
+  const beforeWallet = await adminData(['users', ALICE, 'wallets', created.wallet.id]);
+  const actions = [
+    () => store.deleteGoal(ALICE, created.goal.id),
+    () => store.updateGoal(ALICE, created.goal.id, { status: 'completed' }),
+    () => store.updateGoal(ALICE, created.goal.id, { status: 'cancelled' }),
+  ];
+  for (const action of actions) {
+    await assert.rejects(action, (error) => error instanceof GoalHasBalanceError);
+    assert.deepEqual(await adminData(['users', ALICE, 'goals', created.goal.id]), beforeGoal);
+    assert.deepEqual(await adminData(['users', ALICE, 'wallets', created.wallet.id]), beforeWallet);
+  }
+});
+
+test('status completed atau cancelled menutup kantong tanpa menghapus goal', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+
+  for (const status of ['completed', 'cancelled'] as const) {
+    const created = await store.createGoal(ALICE, goal({ title: `Target ${status}` }));
+    const updated = await store.updateGoal(ALICE, created.goal.id, { status });
+    assert.equal(updated.status, status);
+
+    const wallets = await store.listWallets(ALICE);
+    assert.equal(wallets.some((item) => item.id === created.wallet.id), false);
+    assert.equal(wallets.some((item) => item.goalId === created.goal.id), false);
+
+    const goalDocument = await adminData(['users', ALICE, 'goals', created.goal.id]);
+    const walletDocument = await adminData(['users', ALICE, 'wallets', created.wallet.id]);
+    assert.equal(goalDocument?.deletedAt, null);
+    assert.equal(goalDocument?.status, status);
+    assert.notEqual(walletDocument?.deletedAt, null);
+    assert.equal(walletDocument?.version, 2);
+  }
 });
 
 test('recomputeBalances memperbaiki saldo dari transaksi aktif lewat admin', async () => {

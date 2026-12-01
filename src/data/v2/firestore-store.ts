@@ -142,6 +142,16 @@ export interface CreatedGoal {
   wallet: Wallet;
 }
 
+export class GoalHasBalanceError extends Error {
+  readonly goalId: string;
+
+  constructor(goalId: string) {
+    super('Target harus bersaldo kantong nol sebelum diselesaikan, dibatalkan, atau dihapus.');
+    this.name = 'GoalHasBalanceError';
+    this.goalId = goalId;
+  }
+}
+
 export interface FinzDataStore {
   getProfile(userId: string): Promise<Profile | null>;
   ensureBootstrap(userId: string, displayName: string | null): Promise<BootstrapResult>;
@@ -365,11 +375,16 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       createdAt: previous.createdAt,
       updatedAt: timestamp,
     };
-    if ((next.status === 'completed' || next.status === 'cancelled') && !canCloseGoal(next, await this.listWallets(userId))) {
-      throw new Error('Target harus bersaldo kantong nol sebelum diselesaikan atau dibatalkan.');
+    const closing = next.status === 'completed' || next.status === 'cancelled';
+    const goalWallets = closing ? await this.listGoalWallets(userId, id) : [];
+    if (closing && !canCloseGoal(next, goalWallets)) {
+      throw new GoalHasBalanceError(id);
     }
 
-    await updateDoc(reference, { ...withoutId(next), version: increment(1) });
+    const batch = writeBatch(this.database);
+    batch.update(reference, { ...withoutId(next), version: increment(1) });
+    if (closing) this.softDeleteGoalWallets(batch, userId, goalWallets, timestamp);
+    await batch.commit();
     return next;
   }
 
@@ -379,11 +394,16 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     if (!snapshot.exists()) return;
     const goal = documentData<Goal>(snapshot);
     if (goal.deletedAt != null) return;
-    if (!canCloseGoal(goal, await this.listWallets(userId))) {
-      throw new Error('Target harus bersaldo kantong nol sebelum dihapus.');
+    const goalWallets = await this.listGoalWallets(userId, id);
+    if (!canCloseGoal(goal, goalWallets)) {
+      throw new GoalHasBalanceError(id);
     }
+
     const timestamp = nowIso();
-    await updateDoc(reference, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
+    const batch = writeBatch(this.database);
+    batch.update(reference, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
+    this.softDeleteGoalWallets(batch, userId, goalWallets, timestamp);
+    await batch.commit();
   }
 
   listRecurringRules(userId: string): Promise<RecurringRule[]> {
@@ -514,14 +534,33 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     return { goal, wallet };
   }
 
-  private async findGoalWallet(userId: string, goalId: string): Promise<Wallet> {
+  private softDeleteGoalWallets(
+    batch: WriteBatch,
+    userId: string,
+    wallets: readonly Wallet[],
+    timestamp: string,
+  ): void {
+    for (const wallet of wallets) {
+      batch.update(this.document(userId, COLLECTIONS.wallets, wallet.id), {
+        deletedAt: timestamp,
+        version: increment(1),
+        updatedAt: timestamp,
+      });
+    }
+  }
+
+  private async listGoalWallets(userId: string, goalId: string): Promise<Wallet[]> {
     const reference = this.collection(userId, COLLECTIONS.wallets);
     const snapshot = await getDocs(
       query(reference, where('deletedAt', '==', null), where('goalId', '==', goalId)),
     );
-    const wallet = snapshot.docs
+    return snapshot.docs
       .map((item) => documentData<Wallet>(item))
-      .find((item) => item.type === 'savings');
+      .filter((item) => item.type === 'savings');
+  }
+
+  private async findGoalWallet(userId: string, goalId: string): Promise<Wallet> {
+    const wallet = (await this.listGoalWallets(userId, goalId))[0];
     if (!wallet) throw new Error('Kantong tabungan untuk target ini tidak ditemukan.');
     return wallet;
   }
