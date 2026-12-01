@@ -1,6 +1,6 @@
 ﻿# Finz Data Model v2
 
-Status: kontrak data v2. Security Rules v2 sudah diterapkan di `firestore.rules` dan diuji di `tests/firestore.rules.test.ts`. `finz/lib/data/*`, seed, dan scripts masih memakai model lama sampai D2b. Tidak ada migrasi data.
+Status: kontrak data v2. Security Rules v2 sudah diterapkan di `firestore.rules` dan diuji di `tests/firestore.rules.test.ts`. Model dan helper path ada di `src/data/v2/models.ts`; seed dan scripts sudah memakai path serta model v2. Tidak ada migrasi data.
 
 ## Prinsip
 
@@ -29,7 +29,7 @@ users/{uid}/ai_action_log/{actionId}
 users/{uid}/chat_logs/{chatId}
 ```
 
-ID dokumen baru memakai ID Firestore. Seed memakai ID deterministik.
+ID dokumen baru memakai ID Firestore. Seed memakai ID deterministik. Helper path di `src/data/v2/models.ts`: `profilePath`, `walletPath`, `categoryPath`, `transactionPath`, `budgetPath`, `goalPath`, `recurringRulePath`, `debtPath`, `aiMemoryPath`, `aiActionLogPath`, `chatLogPath`.
 
 ## Siklus Hidup Dokumen (Soft Delete)
 
@@ -146,7 +146,7 @@ Aturan:
 - `income` dan `expense`: `categoryId` wajib, `toWalletId` `null`.
 - `transfer`: `walletId` sumber, `toWalletId` tujuan wajib, `categoryId` `null`, sumber != tujuan, `amount > 0`.
 - Tidak ada field `legacyId`.
-- Tanggal masa depan tidak dihitung ke saldo tersedia.
+- Semua transaksi yang belum dihapus dihitung ke saldo, tanpa memandang tanggal. MVP tidak punya konsep transaksi masa depan.
 
 ### Budget
 
@@ -299,23 +299,43 @@ Query berjalan di dalam subkoleksi satu user (`users/{uid}/...`), jadi tidak per
 ## Perhitungan
 
 ```text
-saldo tersedia = jumlah balance dompet dengan type != 'savings'
-di tabungan   = jumlah balance dompet dengan type == 'savings'
-terkumpul goal = balance dompet savings yang goalId == goal.id
+saldo dompet (tersimpan) = jumlah delta SEMUA transaksi yang belum dihapus, tanpa memandang tanggal
+saldo tersedia = jumlah balance dompet type != 'savings' yang tidak terhapus dan tidak arsip
+di tabungan   = jumlah balance dompet type == 'savings' yang tidak terhapus
+terkumpul goal = jumlah balance dompet savings yang tidak terhapus dengan goalId == goal.id
 
-perubahan balance wallet = income + transfer masuk - expense - transfer keluar
+delta transaksi:
+  income   = +amount ke walletId
+  expense  = -amount dari walletId
+  transfer = -amount dari walletId, +amount ke toWalletId
+  deletedAt != null = 0
+
+edit   = balik delta lama lalu terapkan delta baru
+hapus  = balik delta transaksi
+restore = terapkan lagi delta transaksi
+recomputeBalance(wallet, transaksi) = mulai dari 0, jumlahkan delta semua transaksi aktif
 ```
+
+Tidak ada konsep transaksi masa depan di MVP: transaksi bertanggal masa depan tetap dihitung ke saldo. Saldo tersimpan di dokumen dompet dan tombol "Hitung ulang saldo" memakai aturan yang sama; rekonsiliasi mulai dari nol dan tidak memakai saldo awal tersembunyi. Model v2 tidak punya field `openingBalance`; saldo awal dicatat sebagai transaksi `income` dengan catatan "Saldo awal".
 
 Perubahan saldo dilakukan dengan `increment()` dalam batch/transaksi yang sama dengan dokumen transaksi. "Hitung ulang saldo" menghitung ulang dari riwayat transaksi untuk rekonsiliasi.
 
 Perhitungan budget dan proyeksi:
 
 ```text
-remainingBudget = max(0, monthlyLimit - expense kategori)
-averageDailyExpense = expense bulan ini / hari berjalan
+remainingBudget = max(0, monthlyLimit - expense kategori yang belum dihapus)
+averageDailyExpense = expense bulan ini yang belum dihapus / hari berjalan
 projectedMonthlyExpense = averageDailyExpense * jumlah hari bulan ini
 safeSpendable = max(0, saldo tersedia - total sisa budget)
 ```
+
+## Pertanyaan terbuka
+
+Belum diputuskan: apa yang terjadi pada uang di kantong `savings` saat goal dihapus, dibatalkan, atau selesai. Rules tidak memeriksa keberadaan `goalId`, jadi ketiga opsi berikut sama-sama mungkin secara teknis.
+
+1. **Kunci goal yang masih punya kantong aktif.** Goal tidak boleh dihapus/dibatalkan/diselesaikan sampai saldo kantong dikosongkan atau kantong di-soft-delete. Konsekuensi: tidak ada kantong yatim, tetapi user harus menarik dana atau menutup kantong lebih dulu; UI butuh alur khusus.
+2. **Pertahankan kantong dan saldo, lepaskan dari goal.** Goal dihapus/dibatalkan/diselesaikan, kantong `savings` serta saldonya tetap ada; jika goal dihapus, `goalId` menjadi yatim karena rules tidak memeriksa referensi. Konsekuensi: uang tidak hilang dan tetap di "Di tabungan", tetapi UI harus menangani kantong tanpa goal dan laporan goal tidak bisa memakai `goalCollected`.
+3. **Pindahkan saldo lalu tutup kantong.** Sebelum goal dihapus/dibatalkan/diselesaikan, saldo kantong ditransfer ke dompet non-savings pilihan user, lalu kantong di-soft-delete atau diarsipkan. Konsekuensi: saldo kembali ke "Saldo tersedia" dan tidak ada kantong yatim, tetapi butuh konfirmasi, tujuan transfer, dan jejak audit; keputusan ini juga menentukan apakah goal selesai masih boleh menyimpan riwayat tabungan.
 
 ## Security Rules
 
@@ -332,7 +352,7 @@ safeSpendable = max(0, saldo tersedia - total sisa budget)
 
 Rules tidak bisa menjamin hal-hal berikut:
 
-- Integritas saldo: client bisa mengubah `balance` tanpa transaksi yang cocok, atau membuat transaksi tanpa mengubah saldo. Batch atomik hanya menjamin keduanya berhasil/gagal bersama, bukan bahwa nilainya benar.
+- Integritas saldo: client bisa mengubah `balance` tanpa transaksi yang cocok, atau membuat transaksi tanpa mengubah saldo. Batch atomik hanya menjamin keduanya berhasil/gagal bersama, bukan bahwa nilainya benar. "Hitung ulang saldo" memakai semua transaksi aktif tanpa memandang tanggal, termasuk transaksi bertanggal masa depan.
 - Integritas referensi: `walletId`, `toWalletId`, `categoryId`, dan `goalId` tidak diperiksa keberadaan atau kepemilikannya oleh rules. Client bisa menulis ID yang tidak ada.
 - Urutan/keunikan: rules tidak mencegah dua budget untuk kategori yang sama, dua dompet savings untuk goal yang sama, atau ID duplikat secara logis.
 - Waktu server: `createdAt`/`updatedAt`/`deletedAt` adalah string dari client dan bisa dipalsukan saat create; rules hanya mengunci `createdAt` agar tidak berubah saat update. Hanya `expiresAt` pada `ai_action_log` yang dibandingkan dengan `request.time`.
