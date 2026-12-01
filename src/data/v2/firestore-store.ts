@@ -1,74 +1,135 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocs,
   increment,
+  limit,
+  orderBy,
   query,
-  setDoc,
   updateDoc,
   where,
-  Timestamp,
+  writeBatch,
   type Firestore,
+  type WriteBatch,
 } from 'firebase/firestore';
 
-import { DEFAULT_WALLETS, defaultCategoryInputs } from './defaults.ts';
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_WALLETS,
+  OPENING_BALANCE_CATEGORY_ID,
+  type DefaultCategory,
+} from './defaults.ts';
+import {
+  canArchiveSavingsWallet,
+  canCloseGoal,
+  deleteDeltas,
+  editDeltas,
+  isPositiveInteger,
+  monthBounds,
+  recomputeBalance,
+  restoreDeltas,
+  transactionDeltas,
+  type WalletDelta,
+} from './money.ts';
 import {
   COLLECTIONS,
   FINZ_SCHEMA_VERSION,
-  type AiActionLog,
-  type AiMemory,
-  type AiMemoryKind,
-  type Budget,
+  categoryPath,
+  profilePath,
+  userCollectionPath,
+  walletPath,
   type BootstrapResult,
+  type Budget,
   type Category,
-  type ChatLog,
   type Debt,
   type Goal,
-  type NewAiActionLog,
-  type NewAiMemory,
-  type NewBudget,
   type NewCategory,
-  type NewChatLog,
-  type NewDebt,
   type NewGoal,
-  type NewRecurringRule,
   type NewTransaction,
   type NewWallet,
   type Profile,
   type RecurringRule,
   type SubcollectionName,
   type Transaction,
-  type TransactionFilters,
   type Wallet,
 } from './models.ts';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const AI_ACTION_TTL_DAYS = 30;
-
-type SoftOwned = {
-  id: string;
-  deletedAt: string | null;
-  version: number;
-  createdAt: string;
-  updatedAt: string;
-};
 
 function nowIso(): string {
   return new Date().toISOString();
 }
 
-function sortByDateDesc<T extends { date: string }>(rows: T[]): T[] {
-  return rows.sort((left, right) => right.date.localeCompare(left.date));
+function todayDate(): string {
+  return nowIso().slice(0, 10);
 }
 
-function sortByCreatedDesc<T extends { createdAt: string }>(rows: T[]): T[] {
-  return rows.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+function withoutId<T extends { id: string }>(value: T): Omit<T, 'id'> {
+  const { id: _id, ...rest } = value;
+  return rest;
 }
 
 function documentData<T>(snapshot: { id: string; data: () => unknown }): T {
   return { id: snapshot.id, ...(snapshot.data() as Record<string, unknown>) } as T;
+}
+
+function categoryPayload(category: DefaultCategory): NewCategory {
+  return {
+    name: category.name,
+    type: category.type,
+    icon: category.icon,
+    color: category.color,
+    isDefault: true,
+    archived: false,
+    deletedAt: null,
+    version: 1,
+  };
+}
+
+function assertTransactionInput(input: Pick<Transaction, 'type' | 'amount' | 'walletId' | 'toWalletId' | 'categoryId'>): void {
+  if (!isPositiveInteger(input.amount)) throw new Error('Nominal harus bilangan bulat positif.');
+  if (input.type === 'transfer') {
+    if (!input.toWalletId) throw new Error('Transfer wajib punya dompet tujuan.');
+    if (input.toWalletId === input.walletId) throw new Error('Dompet asal dan tujuan harus berbeda.');
+    if (input.categoryId != null) throw new Error('Transfer tidak boleh punya kategori.');
+    return;
+  }
+  if (input.toWalletId != null) throw new Error('Pemasukan dan pengeluaran tidak punya dompet tujuan.');
+  if (!input.categoryId) throw new Error('Pemasukan dan pengeluaran wajib punya kategori.');
+}
+
+function newTransaction(input: NewTransaction, id: string, timestamp: string): Transaction {
+  return {
+    ...input,
+    id,
+    deletedAt: null,
+    version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+function openingBalanceTransaction(input: NewTransaction, id: string, timestamp: string): Transaction {
+  return newTransaction(
+    {
+      ...input,
+      type: 'income',
+      categoryId: OPENING_BALANCE_CATEGORY_ID,
+      toWalletId: null,
+      note: 'Saldo awal',
+      source: 'manual',
+      description: 'Saldo awal',
+      payment: null,
+      deletedAt: null,
+      version: 1,
+    },
+    id,
+    timestamp,
+  );
+}
+
+export interface CreatedGoal {
+  goal: Goal;
+  wallet: Wallet;
 }
 
 export interface FinzDataStore {
@@ -81,50 +142,27 @@ export interface FinzDataStore {
 
   listWallets(userId: string): Promise<Wallet[]>;
   createWallet(userId: string, input: NewWallet): Promise<Wallet>;
-  updateWallet(userId: string, id: string, patch: Partial<NewWallet>): Promise<Wallet>;
   deleteWallet(userId: string, id: string): Promise<void>;
 
   listCategories(userId: string): Promise<Category[]>;
-  createCategory(userId: string, input: NewCategory): Promise<Category>;
-  updateCategory(userId: string, id: string, patch: Partial<NewCategory>): Promise<Category>;
-  deleteCategory(userId: string, id: string): Promise<void>;
-
-  listTransactions(userId: string, filters?: TransactionFilters): Promise<Transaction[]>;
-  createTransaction(userId: string, input: NewTransaction): Promise<Transaction>;
-  updateTransaction(userId: string, id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
-  deleteTransaction(userId: string, id: string): Promise<void>;
-
   listBudgets(userId: string): Promise<Budget[]>;
-  createBudget(userId: string, input: NewBudget): Promise<Budget>;
-  updateBudget(userId: string, id: string, patch: Partial<NewBudget>): Promise<Budget>;
-  deleteBudget(userId: string, id: string): Promise<void>;
-
   listGoals(userId: string): Promise<Goal[]>;
-  createGoal(userId: string, input: NewGoal): Promise<Goal>;
   updateGoal(userId: string, id: string, patch: Partial<NewGoal>): Promise<Goal>;
   deleteGoal(userId: string, id: string): Promise<void>;
-
   listRecurringRules(userId: string): Promise<RecurringRule[]>;
-  createRecurringRule(userId: string, input: NewRecurringRule): Promise<RecurringRule>;
-  updateRecurringRule(userId: string, id: string, patch: Partial<NewRecurringRule>): Promise<RecurringRule>;
-  deleteRecurringRule(userId: string, id: string): Promise<void>;
-
   listDebts(userId: string): Promise<Debt[]>;
-  createDebt(userId: string, input: NewDebt): Promise<Debt>;
-  updateDebt(userId: string, id: string, patch: Partial<NewDebt>): Promise<Debt>;
-  deleteDebt(userId: string, id: string): Promise<void>;
 
-  listAiMemory(userId: string): Promise<AiMemory[]>;
-  createAiMemory(userId: string, input: NewAiMemory): Promise<AiMemory>;
-  updateAiMemory(userId: string, id: string, patch: Partial<NewAiMemory>): Promise<AiMemory>;
-  deleteAiMemory(userId: string, id: string): Promise<void>;
+  listTransactions(userId: string, month: string, pageSize?: number): Promise<Transaction[]>;
+  createTransaction(userId: string, input: NewTransaction): Promise<Transaction>;
+  updateTransaction(userId: string, id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
+  softDeleteTransaction(userId: string, id: string): Promise<void>;
+  restoreTransaction(userId: string, id: string): Promise<void>;
 
-  listAiActions(userId: string, limit?: number): Promise<AiActionLog[]>;
-  appendAiAction(userId: string, input: NewAiActionLog): Promise<AiActionLog>;
+  createGoal(userId: string, input: NewGoal): Promise<CreatedGoal>;
+  depositToGoal(userId: string, goalId: string, fromWalletId: string, amount: number): Promise<Transaction>;
+  withdrawFromGoal(userId: string, goalId: string, toWalletId: string, amount: number): Promise<Transaction>;
 
-  listChatLogs(userId: string, limit?: number): Promise<ChatLog[]>;
-  appendChatLog(userId: string, input: NewChatLog): Promise<ChatLog>;
-  deleteChatLog(userId: string, id: string): Promise<void>;
+  recomputeBalances(userId: string): Promise<number>;
 }
 
 export class FirestoreFinzDataStore implements FinzDataStore {
@@ -135,60 +173,32 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   private collection(userId: string, name: SubcollectionName) {
-    return collection(this.database, 'users', userId, name);
+    return collection(this.database, userCollectionPath(userId, name));
   }
 
   private document(userId: string, name: SubcollectionName, id: string) {
-    return doc(this.database, 'users', userId, name, id);
+    return doc(this.database, userCollectionPath(userId, name), id);
   }
 
   private profileDocument(userId: string) {
-    return doc(this.database, 'users', userId);
+    return doc(this.database, profilePath(userId));
   }
 
-  private async listOwned<T>(userId: string, name: SubcollectionName): Promise<T[]> {
+  private async listActive<T>(userId: string, name: SubcollectionName): Promise<T[]> {
     const reference = this.collection(userId, name);
     const snapshot = await getDocs(query(reference, where('deletedAt', '==', null)));
     return snapshot.docs.map((item) => documentData<T>(item));
   }
 
-  private async listPlain<T>(userId: string, name: SubcollectionName): Promise<T[]> {
-    const snapshot = await getDocs(this.collection(userId, name));
-    return snapshot.docs.map((item) => documentData<T>(item));
-  }
-
-  private async createOwned<T extends SoftOwned, I extends object>(
-    userId: string,
-    name: SubcollectionName,
-    input: I,
-  ): Promise<T> {
-    const reference = doc(this.collection(userId, name));
-    const timestamp = nowIso();
-    const payload = { ...input, deletedAt: null, version: 1, createdAt: timestamp, updatedAt: timestamp };
-    await setDoc(reference, payload);
-    return { id: reference.id, ...payload } as unknown as T;
-  }
-
-  private async updateOwned<T extends SoftOwned>(
-    userId: string,
-    name: SubcollectionName,
-    id: string,
-    patch: object,
-  ): Promise<T> {
-    const reference = this.document(userId, name, id);
-    await updateDoc(reference, { ...patch, version: increment(1), updatedAt: nowIso() });
-    const snapshot = await getDoc(reference);
-    if (!snapshot.exists()) throw new Error('Data tidak ditemukan setelah diperbarui.');
-    return documentData<T>(snapshot);
-  }
-
-  private async softDeleteOwned(userId: string, name: SubcollectionName, id: string): Promise<void> {
-    const reference = this.document(userId, name, id);
-    const snapshot = await getDoc(reference);
-    if (!snapshot.exists()) return;
-    const current = snapshot.data() as { deletedAt?: string | null };
-    if (current.deletedAt != null) return;
-    await updateDoc(reference, { deletedAt: nowIso(), version: increment(1), updatedAt: nowIso() });
+  private addWalletDeltas(batch: WriteBatch, userId: string, deltas: readonly WalletDelta[], timestamp: string): void {
+    for (const item of deltas) {
+      if (item.delta === 0) continue;
+      batch.update(this.document(userId, COLLECTIONS.wallets, item.walletId), {
+        balance: increment(item.delta),
+        version: increment(1),
+        updatedAt: timestamp,
+      });
+    }
   }
 
   async getProfile(userId: string): Promise<Profile | null> {
@@ -197,36 +207,50 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   async ensureBootstrap(userId: string, displayName: string | null): Promise<BootstrapResult> {
-    const existingProfile = await this.getProfile(userId);
-    const profile = existingProfile ?? (await this.createProfile(userId, displayName));
-
-    let wallets = await this.listWallets(userId);
-    if (wallets.length === 0) {
-      await this.createWallet(userId, DEFAULT_WALLETS[0]);
-      wallets = await this.listWallets(userId);
-    }
-
-    let categories = await this.listCategories(userId);
-    if (categories.length === 0) {
-      await Promise.all(defaultCategoryInputs().map((category) => this.createCategory(userId, category)));
-      categories = await this.listCategories(userId);
-    }
-
-    return { profile, wallets, categories };
-  }
-
-  private async createProfile(userId: string, displayName: string | null): Promise<Profile> {
+    const profileReference = this.profileDocument(userId);
+    const profileSnapshot = await getDoc(profileReference);
     const timestamp = nowIso();
-    const profile: Profile = {
-      displayName,
-      schemaVersion: FINZ_SCHEMA_VERSION,
-      aiConsentAt: null,
-      deletionRequestedAt: null,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
-    await setDoc(this.profileDocument(userId), profile);
-    return profile;
+    const batch = writeBatch(this.database);
+    let writes = 0;
+
+    const profile: Profile = profileSnapshot.exists()
+      ? (profileSnapshot.data() as Profile)
+      : {
+          displayName,
+          schemaVersion: FINZ_SCHEMA_VERSION,
+          aiConsentAt: null,
+          deletionRequestedAt: null,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+    if (!profileSnapshot.exists()) {
+      batch.set(profileReference, profile);
+      writes += 1;
+    }
+
+    for (const category of DEFAULT_CATEGORIES) {
+      const reference = doc(this.database, categoryPath(userId, category.id));
+      if (!(await getDoc(reference)).exists()) {
+        batch.set(reference, categoryPayload(category));
+        writes += 1;
+      }
+    }
+
+    for (const wallet of DEFAULT_WALLETS) {
+      const reference = doc(this.database, walletPath(userId, wallet.id));
+      if (!(await getDoc(reference)).exists()) {
+        batch.set(reference, withoutId(wallet));
+        writes += 1;
+      }
+    }
+
+    if (writes > 0) await batch.commit();
+
+    const [wallets, categories] = await Promise.all([
+      this.listWallets(userId),
+      this.listCategories(userId),
+    ]);
+    return { profile, wallets, categories };
   }
 
   async updateProfile(
@@ -241,187 +265,337 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   listWallets(userId: string): Promise<Wallet[]> {
-    return this.listOwned<Wallet>(userId, COLLECTIONS.wallets);
+    return this.listActive<Wallet>(userId, COLLECTIONS.wallets);
   }
 
-  createWallet(userId: string, input: NewWallet): Promise<Wallet> {
-    return this.createOwned<Wallet, NewWallet>(userId, COLLECTIONS.wallets, input);
+  async createWallet(userId: string, input: NewWallet): Promise<Wallet> {
+    if (!Number.isSafeInteger(input.balance) || input.balance < 0) {
+      throw new Error('Saldo awal dompet harus bilangan bulat nol atau positif.');
+    }
+
+    const timestamp = nowIso();
+    const batch = writeBatch(this.database);
+    const walletReference = doc(this.collection(userId, COLLECTIONS.wallets));
+    let openingDelta = 0;
+
+    if (input.balance > 0) {
+      const openingCategory = DEFAULT_CATEGORIES.find((category) => category.id === OPENING_BALANCE_CATEGORY_ID);
+      if (!openingCategory) throw new Error('Kategori saldo awal tidak ditemukan.');
+      const categoryReference = doc(this.database, categoryPath(userId, OPENING_BALANCE_CATEGORY_ID));
+      if (!(await getDoc(categoryReference)).exists()) {
+        batch.set(categoryReference, categoryPayload(openingCategory));
+      }
+
+      const transactionReference = doc(this.collection(userId, COLLECTIONS.transactions));
+      const transaction = openingBalanceTransaction(
+        {
+          type: 'income',
+          amount: input.balance,
+          walletId: walletReference.id,
+          toWalletId: null,
+          categoryId: OPENING_BALANCE_CATEGORY_ID,
+          note: 'Saldo awal',
+          date: todayDate(),
+          source: 'manual',
+          description: 'Saldo awal',
+          payment: null,
+          deletedAt: null,
+          version: 1,
+        },
+        transactionReference.id,
+        timestamp,
+      );
+      openingDelta = transactionDeltas(transaction)
+        .filter((item) => item.walletId === walletReference.id)
+        .reduce((sum, item) => sum + item.delta, 0);
+      batch.set(transactionReference, withoutId(transaction));
+    }
+
+    const wallet: Wallet = {
+      ...input,
+      id: walletReference.id,
+      balance: openingDelta,
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    batch.set(walletReference, withoutId(wallet));
+    await batch.commit();
+    return wallet;
   }
 
-  updateWallet(userId: string, id: string, patch: Partial<NewWallet>): Promise<Wallet> {
-    return this.updateOwned<Wallet>(userId, COLLECTIONS.wallets, id, patch);
-  }
-
-  deleteWallet(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.wallets, id);
+  async deleteWallet(userId: string, id: string): Promise<void> {
+    const reference = this.document(userId, COLLECTIONS.wallets, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const wallet = documentData<Wallet>(snapshot);
+    if (wallet.deletedAt != null) return;
+    if (!canArchiveSavingsWallet(wallet)) {
+      throw new Error('Kantong tabungan harus bersaldo nol sebelum ditutup.');
+    }
+    await updateDoc(reference, { deletedAt: nowIso(), version: increment(1), updatedAt: nowIso() });
   }
 
   listCategories(userId: string): Promise<Category[]> {
-    return this.listOwned<Category>(userId, COLLECTIONS.categories);
-  }
-
-  createCategory(userId: string, input: NewCategory): Promise<Category> {
-    return this.createOwned<Category, NewCategory>(userId, COLLECTIONS.categories, input);
-  }
-
-  updateCategory(userId: string, id: string, patch: Partial<NewCategory>): Promise<Category> {
-    return this.updateOwned<Category>(userId, COLLECTIONS.categories, id, patch);
-  }
-
-  deleteCategory(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.categories, id);
-  }
-
-  async listTransactions(userId: string, filters: TransactionFilters = {}): Promise<Transaction[]> {
-    const rows = await this.listOwned<Transaction>(userId, COLLECTIONS.transactions);
-    const needle = filters.search?.trim().toLowerCase();
-    const filtered = rows.filter((item) => {
-      if (filters.startDate && item.date < filters.startDate) return false;
-      if (filters.endDate && item.date > filters.endDate) return false;
-      if (filters.categoryId && item.categoryId !== filters.categoryId) return false;
-      if (filters.walletId && item.walletId !== filters.walletId && item.toWalletId !== filters.walletId) return false;
-      if (filters.type && item.type !== filters.type) return false;
-      if (needle && !`${item.description} ${item.note ?? ''}`.toLowerCase().includes(needle)) return false;
-      return true;
-    });
-    const sorted = sortByDateDesc(filtered);
-    return filters.limit ? sorted.slice(0, filters.limit) : sorted;
-  }
-
-  createTransaction(userId: string, input: NewTransaction): Promise<Transaction> {
-    return this.createOwned<Transaction, NewTransaction>(userId, COLLECTIONS.transactions, input);
-  }
-
-  updateTransaction(userId: string, id: string, patch: Partial<NewTransaction>): Promise<Transaction> {
-    return this.updateOwned<Transaction>(userId, COLLECTIONS.transactions, id, patch);
-  }
-
-  deleteTransaction(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.transactions, id);
+    return this.listActive<Category>(userId, COLLECTIONS.categories);
   }
 
   listBudgets(userId: string): Promise<Budget[]> {
-    return this.listOwned<Budget>(userId, COLLECTIONS.budgets);
-  }
-
-  createBudget(userId: string, input: NewBudget): Promise<Budget> {
-    return this.createOwned<Budget, NewBudget>(userId, COLLECTIONS.budgets, input);
-  }
-
-  updateBudget(userId: string, id: string, patch: Partial<NewBudget>): Promise<Budget> {
-    return this.updateOwned<Budget>(userId, COLLECTIONS.budgets, id, patch);
-  }
-
-  deleteBudget(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.budgets, id);
+    return this.listActive<Budget>(userId, COLLECTIONS.budgets);
   }
 
   listGoals(userId: string): Promise<Goal[]> {
-    return this.listOwned<Goal>(userId, COLLECTIONS.goals);
+    return this.listActive<Goal>(userId, COLLECTIONS.goals);
   }
 
-  createGoal(userId: string, input: NewGoal): Promise<Goal> {
-    return this.createOwned<Goal, NewGoal>(userId, COLLECTIONS.goals, input);
+  async updateGoal(userId: string, id: string, patch: Partial<NewGoal>): Promise<Goal> {
+    const reference = this.document(userId, COLLECTIONS.goals, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) throw new Error('Target tidak ditemukan.');
+    const previous = documentData<Goal>(snapshot);
+    if (previous.deletedAt != null) throw new Error('Target sudah dihapus.');
+
+    const timestamp = nowIso();
+    const next: Goal = {
+      ...previous,
+      ...patch,
+      id: previous.id,
+      deletedAt: previous.deletedAt,
+      version: previous.version + 1,
+      createdAt: previous.createdAt,
+      updatedAt: timestamp,
+    };
+    if ((next.status === 'completed' || next.status === 'cancelled') && !canCloseGoal(next, await this.listWallets(userId))) {
+      throw new Error('Target harus bersaldo kantong nol sebelum diselesaikan atau dibatalkan.');
+    }
+
+    await updateDoc(reference, { ...withoutId(next), version: increment(1) });
+    return next;
   }
 
-  updateGoal(userId: string, id: string, patch: Partial<NewGoal>): Promise<Goal> {
-    return this.updateOwned<Goal>(userId, COLLECTIONS.goals, id, patch);
-  }
-
-  deleteGoal(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.goals, id);
+  async deleteGoal(userId: string, id: string): Promise<void> {
+    const reference = this.document(userId, COLLECTIONS.goals, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const goal = documentData<Goal>(snapshot);
+    if (goal.deletedAt != null) return;
+    if (!canCloseGoal(goal, await this.listWallets(userId))) {
+      throw new Error('Target harus bersaldo kantong nol sebelum dihapus.');
+    }
+    const timestamp = nowIso();
+    await updateDoc(reference, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
   }
 
   listRecurringRules(userId: string): Promise<RecurringRule[]> {
-    return this.listOwned<RecurringRule>(userId, COLLECTIONS.recurringRules);
-  }
-
-  createRecurringRule(userId: string, input: NewRecurringRule): Promise<RecurringRule> {
-    return this.createOwned<RecurringRule, NewRecurringRule>(userId, COLLECTIONS.recurringRules, input);
-  }
-
-  updateRecurringRule(userId: string, id: string, patch: Partial<NewRecurringRule>): Promise<RecurringRule> {
-    return this.updateOwned<RecurringRule>(userId, COLLECTIONS.recurringRules, id, patch);
-  }
-
-  deleteRecurringRule(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.recurringRules, id);
+    return this.listActive<RecurringRule>(userId, COLLECTIONS.recurringRules);
   }
 
   listDebts(userId: string): Promise<Debt[]> {
-    return this.listOwned<Debt>(userId, COLLECTIONS.debts);
+    return this.listActive<Debt>(userId, COLLECTIONS.debts);
   }
 
-  createDebt(userId: string, input: NewDebt): Promise<Debt> {
-    return this.createOwned<Debt, NewDebt>(userId, COLLECTIONS.debts, input);
+  async listTransactions(userId: string, month: string, pageSize = 50): Promise<Transaction[]> {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Bulan harus berformat YYYY-MM.');
+    const { startDate, endDate } = monthBounds(`${month}-01`);
+    const size = Math.min(100, Math.max(1, Math.trunc(pageSize)));
+    const reference = this.collection(userId, COLLECTIONS.transactions);
+    const snapshot = await getDocs(
+      query(
+        reference,
+        where('deletedAt', '==', null),
+        where('date', '>=', startDate),
+        where('date', '<=', endDate),
+        orderBy('date', 'desc'),
+        limit(size),
+      ),
+    );
+    return snapshot.docs.map((item) => documentData<Transaction>(item));
   }
 
-  updateDebt(userId: string, id: string, patch: Partial<NewDebt>): Promise<Debt> {
-    return this.updateOwned<Debt>(userId, COLLECTIONS.debts, id, patch);
-  }
-
-  deleteDebt(userId: string, id: string): Promise<void> {
-    return this.softDeleteOwned(userId, COLLECTIONS.debts, id);
-  }
-
-  listAiMemory(userId: string): Promise<AiMemory[]> {
-    return this.listPlain<AiMemory>(userId, COLLECTIONS.aiMemory);
-  }
-
-  async createAiMemory(userId: string, input: NewAiMemory): Promise<AiMemory> {
-    const reference = doc(this.collection(userId, COLLECTIONS.aiMemory));
+  async createTransaction(userId: string, input: NewTransaction): Promise<Transaction> {
+    assertTransactionInput(input);
     const timestamp = nowIso();
-    const payload = { ...input, createdAt: timestamp, updatedAt: timestamp };
-    await setDoc(reference, payload);
-    return { id: reference.id, ...payload };
+    const reference = doc(this.collection(userId, COLLECTIONS.transactions));
+    const transaction = newTransaction(input, reference.id, timestamp);
+    const batch = writeBatch(this.database);
+    batch.set(reference, withoutId(transaction));
+    this.addWalletDeltas(batch, userId, transactionDeltas(transaction), timestamp);
+    await batch.commit();
+    return transaction;
   }
 
-  async updateAiMemory(userId: string, id: string, patch: Partial<NewAiMemory>): Promise<AiMemory> {
-    const reference = this.document(userId, COLLECTIONS.aiMemory, id);
-    await updateDoc(reference, { ...patch, updatedAt: nowIso() });
+  async updateTransaction(userId: string, id: string, patch: Partial<NewTransaction>): Promise<Transaction> {
+    const reference = this.document(userId, COLLECTIONS.transactions, id);
     const snapshot = await getDoc(reference);
-    if (!snapshot.exists()) throw new Error('Memori tidak ditemukan setelah diperbarui.');
-    return documentData<AiMemory>(snapshot);
+    if (!snapshot.exists()) throw new Error('Transaksi tidak ditemukan.');
+    const previous = documentData<Transaction>(snapshot);
+    if (previous.deletedAt != null) throw new Error('Transaksi yang sudah dihapus tidak bisa diedit.');
+
+    const timestamp = nowIso();
+    const next: Transaction = {
+      ...previous,
+      ...patch,
+      id: previous.id,
+      deletedAt: previous.deletedAt,
+      version: previous.version + 1,
+      createdAt: previous.createdAt,
+      updatedAt: timestamp,
+    };
+    assertTransactionInput(next);
+
+    const batch = writeBatch(this.database);
+    batch.update(reference, { ...withoutId(next), version: increment(1) });
+    this.addWalletDeltas(batch, userId, editDeltas(previous, next), timestamp);
+    await batch.commit();
+    return next;
   }
 
-  deleteAiMemory(userId: string, id: string): Promise<void> {
-    return deleteDoc(this.document(userId, COLLECTIONS.aiMemory, id));
+  async softDeleteTransaction(userId: string, id: string): Promise<void> {
+    const reference = this.document(userId, COLLECTIONS.transactions, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const previous = documentData<Transaction>(snapshot);
+    if (previous.deletedAt != null) return;
+
+    const timestamp = nowIso();
+    const batch = writeBatch(this.database);
+    batch.update(reference, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
+    this.addWalletDeltas(batch, userId, deleteDeltas(previous), timestamp);
+    await batch.commit();
   }
 
-  async listAiActions(userId: string, limit = 50): Promise<AiActionLog[]> {
-    const rows = sortByCreatedDesc(await this.listPlain<AiActionLog>(userId, COLLECTIONS.aiActionLog));
-    return rows.slice(0, Math.max(0, limit));
+  async restoreTransaction(userId: string, id: string): Promise<void> {
+    const reference = this.document(userId, COLLECTIONS.transactions, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const previous = documentData<Transaction>(snapshot);
+    if (previous.deletedAt == null) return;
+
+    const timestamp = nowIso();
+    const batch = writeBatch(this.database);
+    batch.update(reference, { deletedAt: null, version: increment(1), updatedAt: timestamp });
+    this.addWalletDeltas(batch, userId, restoreDeltas(previous), timestamp);
+    await batch.commit();
   }
 
-  async appendAiAction(userId: string, input: NewAiActionLog): Promise<AiActionLog> {
-    const createdAt = input.createdAt ?? nowIso();
-    const expiresAt =
-      input.expiresAt ?? Timestamp.fromMillis(new Date(createdAt).getTime() + AI_ACTION_TTL_DAYS * DAY_MS);
-    const reference = doc(this.collection(userId, COLLECTIONS.aiActionLog));
-    const payload = { ...input, createdAt, expiresAt };
-    await setDoc(reference, payload);
-    return { id: reference.id, ...payload } as AiActionLog;
+  async createGoal(userId: string, input: NewGoal): Promise<CreatedGoal> {
+    const timestamp = nowIso();
+    const goalReference = doc(this.collection(userId, COLLECTIONS.goals));
+    const walletReference = doc(this.collection(userId, COLLECTIONS.wallets));
+    const goal: Goal = {
+      ...input,
+      id: goalReference.id,
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const wallet: Wallet = {
+      id: walletReference.id,
+      name: `Kantong ${input.title}`.slice(0, 80),
+      type: 'savings',
+      balance: 0,
+      currency: 'IDR',
+      color: '#d99a1e',
+      icon: 'target',
+      archived: false,
+      sortOrder: 0,
+      goalId: goalReference.id,
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    const batch = writeBatch(this.database);
+    batch.set(goalReference, withoutId(goal));
+    batch.set(walletReference, withoutId(wallet));
+    await batch.commit();
+    return { goal, wallet };
   }
 
-  async listChatLogs(userId: string, limit = 100): Promise<ChatLog[]> {
-    const rows = sortByCreatedDesc(await this.listPlain<ChatLog>(userId, COLLECTIONS.chatLogs));
-    return rows.slice(0, Math.max(0, limit));
+  private async findGoalWallet(userId: string, goalId: string): Promise<Wallet> {
+    const reference = this.collection(userId, COLLECTIONS.wallets);
+    const snapshot = await getDocs(
+      query(reference, where('deletedAt', '==', null), where('goalId', '==', goalId)),
+    );
+    const wallet = snapshot.docs
+      .map((item) => documentData<Wallet>(item))
+      .find((item) => item.type === 'savings');
+    if (!wallet) throw new Error('Kantong tabungan untuk target ini tidak ditemukan.');
+    return wallet;
   }
 
-  async appendChatLog(userId: string, input: NewChatLog): Promise<ChatLog> {
-    const reference = doc(this.collection(userId, COLLECTIONS.chatLogs));
-    const payload = { ...input, createdAt: input.createdAt ?? nowIso() };
-    await setDoc(reference, payload);
-    return { id: reference.id, ...payload };
+  async depositToGoal(userId: string, goalId: string, fromWalletId: string, amount: number): Promise<Transaction> {
+    const wallet = await this.findGoalWallet(userId, goalId);
+    if (wallet.id === fromWalletId) throw new Error('Dompet asal dan kantong tujuan harus berbeda.');
+    return this.createTransaction(userId, {
+      type: 'transfer',
+      amount,
+      walletId: fromWalletId,
+      toWalletId: wallet.id,
+      categoryId: null,
+      note: 'Setoran tabungan',
+      date: todayDate(),
+      source: 'manual',
+      description: 'Setoran tabungan',
+      payment: null,
+      deletedAt: null,
+      version: 1,
+    });
   }
 
-  deleteChatLog(userId: string, id: string): Promise<void> {
-    return deleteDoc(this.document(userId, COLLECTIONS.chatLogs, id));
+  async withdrawFromGoal(userId: string, goalId: string, toWalletId: string, amount: number): Promise<Transaction> {
+    const wallet = await this.findGoalWallet(userId, goalId);
+    if (wallet.id === toWalletId) throw new Error('Kantong asal dan dompet tujuan harus berbeda.');
+    return this.createTransaction(userId, {
+      type: 'transfer',
+      amount,
+      walletId: wallet.id,
+      toWalletId,
+      categoryId: null,
+      note: 'Tarik dari tabungan',
+      date: todayDate(),
+      source: 'manual',
+      description: 'Tarik dari tabungan',
+      payment: null,
+      deletedAt: null,
+      version: 1,
+    });
+  }
+
+  private async listActiveTransactions(userId: string): Promise<Transaction[]> {
+    const reference = this.collection(userId, COLLECTIONS.transactions);
+    const snapshot = await getDocs(query(reference, where('deletedAt', '==', null)));
+    return snapshot.docs.map((item) => documentData<Transaction>(item));
+  }
+
+  async recomputeBalances(userId: string): Promise<number> {
+    const [wallets, transactions] = await Promise.all([
+      this.listWallets(userId),
+      this.listActiveTransactions(userId),
+    ]);
+    const timestamp = nowIso();
+    const batch = writeBatch(this.database);
+    let adjusted = 0;
+
+    for (const wallet of wallets) {
+      const expected = recomputeBalance(wallet, transactions);
+      if (expected === wallet.balance) continue;
+      batch.update(this.document(userId, COLLECTIONS.wallets, wallet.id), {
+        balance: expected,
+        version: increment(1),
+        updatedAt: timestamp,
+      });
+      adjusted += 1;
+    }
+
+    if (adjusted > 0) await batch.commit();
+    return adjusted;
   }
 }
 
 export function createFirestoreFinzDataStore(database: Firestore): FirestoreFinzDataStore {
   return new FirestoreFinzDataStore(database);
 }
-
-export type { AiMemoryKind };
