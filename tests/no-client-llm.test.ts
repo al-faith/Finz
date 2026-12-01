@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const FORBIDDEN = /generativelanguage|openrouter|openai|GEMINI_API_KEY/i;
-const ROOTS = ['src', 'finz'].map((dir) => fileURLToPath(new URL(`../${dir}`, import.meta.url)));
+const ROOTS = ['src'].map((dir) => fileURLToPath(new URL(`../${dir}`, import.meta.url)));
 
 function collect(dir: string, files: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

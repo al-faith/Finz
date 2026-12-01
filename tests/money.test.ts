@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { Budget, Transaction, Wallet } from '../finz/lib/data/models.ts';
+import type { Budget, Transaction, Wallet } from '../src/data/v2/models.ts';
 import {
   averageDailyExpense,
   elapsedDaysInMonth,
@@ -16,7 +16,7 @@ import {
   totalBalance,
   transactionDeltaForWallet,
   walletBalance,
-} from '../finz/lib/data/money.ts';
+} from '../src/data/v2/money.ts';
 
 const walletCash: Wallet = {
   id: 'wallet_cash',

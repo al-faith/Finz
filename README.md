@@ -107,7 +107,7 @@ Rules di `firestore.rules` memvalidasi:
 - `ai_action_log` hanya boleh dibuat, tidak boleh diubah atau dihapus.
 - `profiles/{uid}` hanya boleh ditulis oleh UID tersebut.
 
-Karena Firestore Rules bukan filter, query list harus selalu menyertakan `where('userId', '==', uid)`. Repository di `finz/lib/data/firestore-store.ts` sudah melakukannya.
+Karena Firestore Rules bukan filter, query list harus selalu menyertakan `where('userId', '==', uid)`. Repository di `src/data/v2/firestore-store.ts` sudah melakukannya.
 
 ## Emulator dan Test
 

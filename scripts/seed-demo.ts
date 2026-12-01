@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
-import { seedDemoData } from '../finz/lib/data/seed.ts';
+import { seedDemoData } from '../src/data/v2/seed.ts';
 
 function required(name: string): string {
   const value = process.env[name];
