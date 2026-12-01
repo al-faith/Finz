@@ -275,6 +275,8 @@ Urutan yang disepakati (lihat `CLAUDE.md`):
 5. Hapus dokumen profil `users/{uid}`.
 6. Hapus akun login.
 
+Penghapusan `ai_action_log` dilakukan per batch maksimal 10 dokumen (batas resmi 20 akses rules per batched write; emulator lebih longgar dan tidak bisa dijadikan patokan).
+
 Selama penanda terisi, `ai_action_log` boleh dihapus sebelum kedaluwarsa dan aplikasi melanjutkan penghapusan tanpa bootstrap. Jangan menghapus profil sebelum `ai_action_log`: setelah profil hilang, delete log yang belum kedaluwarsa ditolak rules.
 
 ## Index
