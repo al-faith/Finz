@@ -147,7 +147,7 @@ Di terminal lain, pastikan `.env.local` berisi:
 VITE_USE_FIREBASE_EMULATOR=true
 SEED_EMAIL=demo@finz.local
 SEED_PASSWORD=demo12345
-SEED_DISPLAY_NAME=Demo Finz
+SEED_DISPLAY_NAME=Sahabat
 ```
 
 Lalu:
@@ -156,7 +156,7 @@ Lalu:
 corepack pnpm seed
 ```
 
-Seed membuat profil, 3 dompet, 8 kategori Indonesia, 8 transaksi, 4 budget, 2 goal, 2 recurring rule, 1 utang, 2 memori AI, 1 audit log, dan 2 chat log. Seed memakai ID deterministik sehingga aman dijalankan ulang untuk data demo.
+Seed membuat profil Sahabat, 3 dompet utama dan 2 kantong target, 9 kategori default termasuk saldo awal, 8 transaksi bulan ini plus saldo awal bulan lalu, 1 anggaran, dan 2 target. Seed memakai ID deterministik dan hanya menulis dokumen yang belum ada sehingga aman dijalankan ulang.
 
 Jangan memakai seed di project produksi tanpa mengganti email dan password.
 

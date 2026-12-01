@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   const appId = required('VITE_FIREBASE_APP_ID');
   const email = required('SEED_EMAIL');
   const password = required('SEED_PASSWORD');
-  const displayName = process.env.SEED_DISPLAY_NAME?.trim() || 'Demo Finz';
+  const displayName = process.env.SEED_DISPLAY_NAME?.trim() || 'Sahabat';
   const useEmulator = process.env.VITE_USE_FIREBASE_EMULATOR === 'true';
   const emulatorHost = process.env.VITE_FIREBASE_EMULATOR_HOST?.trim() || '127.0.0.1';
 

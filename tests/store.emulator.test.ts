@@ -6,11 +6,12 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, updateDoc } from 'firebase/firestore';
 
 import { createFirestoreFinzDataStore } from '../src/data/v2/firestore-store.ts';
 import { goalCollected } from '../src/data/v2/money.ts';
 import type { NewGoal, NewTransaction, Wallet } from '../src/data/v2/models.ts';
+import { seedDemoData } from '../src/data/v2/seed.ts';
 
 const ALICE = 'alice';
 const BOB = 'bob';
@@ -251,4 +252,36 @@ test('listTransactions hanya berisi transaksi aktif milik pengguna', async () =>
   const aliceTransactions = await alice.listTransactions(ALICE, currentMonth());
   assert.deepEqual(aliceTransactions.map((item) => item.id), [active.id]);
   assert.equal(aliceTransactions.some((item) => item.description === 'Milik Bob'), false);
+});
+
+test('seed demo deterministik, idempoten, dan berisi 8 transaksi bulan ini', async () => {
+  const database = testEnv.authenticatedContext(ALICE).firestore();
+  const store = createFirestoreFinzDataStore(database);
+  const first = await seedDemoData(database, ALICE, null);
+  const second = await seedDemoData(database, ALICE, null);
+
+  assert.deepEqual(second, first);
+  assert.equal(first.profileId, ALICE);
+  assert.equal(first.wallets, 5);
+  assert.equal(first.categories, 9);
+  assert.equal(first.transactions, 13);
+  assert.equal(first.budgets, 1);
+  assert.equal(first.goals, 2);
+  assert.equal((await store.getProfile(ALICE))?.displayName, 'Sahabat');
+
+  const wallets = await store.listWallets(ALICE);
+  assert.deepEqual(wallets.map((item) => item.id).sort(), [
+    'wallet_bank',
+    'wallet_cash',
+    'wallet_ewallet',
+    'wallet_goal_emergency',
+    'wallet_goal_laptop',
+  ]);
+  assert.equal((await store.listCategories(ALICE)).length, 9);
+  assert.equal((await store.listTransactions(ALICE, currentMonth())).length, 8);
+  assert.equal((await store.listBudgets(ALICE)).length, 1);
+  assert.equal((await store.listGoals(ALICE)).length, 2);
+
+  const transactionCount = await getDocs(collection(database, 'users', ALICE, 'transactions'));
+  assert.equal(transactionCount.size, 13);
 });

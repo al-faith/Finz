@@ -1,23 +1,42 @@
-﻿import { doc, getDoc, writeBatch, Timestamp, type Firestore } from 'firebase/firestore';
+﻿import { doc, getDoc, writeBatch, type Firestore, type WriteBatch } from 'firebase/firestore';
 
-import { DEFAULT_CATEGORIES } from './defaults.ts';
+import { DEFAULT_CATEGORIES, OPENING_BALANCE_CATEGORY_ID } from './defaults.ts';
 import {
   COLLECTIONS,
   FINZ_SCHEMA_VERSION,
-  type AiActionLog,
-  type AiMemory,
   type Budget,
   type Category,
-  type ChatLog,
-  type Debt,
   type Goal,
   type Profile,
-  type RecurringRule,
   type Transaction,
   type Wallet,
 } from './models.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const IDS = {
+  walletCash: 'wallet_cash',
+  walletBank: 'wallet_bank',
+  walletEwallet: 'wallet_ewallet',
+  walletGoalEmergency: 'wallet_goal_emergency',
+  walletGoalLaptop: 'wallet_goal_laptop',
+  goalEmergency: 'goal_emergency',
+  goalLaptop: 'goal_laptop',
+  budgetFood: 'budget_food',
+  openingCash: 'tx_opening_cash',
+  openingBank: 'tx_opening_bank',
+  openingEwallet: 'tx_opening_ewallet',
+  savingsEmergency: 'tx_savings_emergency',
+  savingsLaptop: 'tx_savings_laptop',
+  tx01: 'tx_01',
+  tx02: 'tx_02',
+  tx03: 'tx_03',
+  tx04: 'tx_04',
+  tx05: 'tx_05',
+  tx06: 'tx_06',
+  tx07: 'tx_07',
+  tx08: 'tx_08',
+} as const;
 
 function iso(value: Date): string {
   return value.toISOString();
@@ -27,21 +46,36 @@ function dateOnly(value: Date): string {
   return value.toISOString().slice(0, 10);
 }
 
-function daysAgo(days: number): string {
-  return dateOnly(new Date(Date.now() - days * DAY_MS));
-}
-
 function daysFromNow(days: number): string {
   return dateOnly(new Date(Date.now() + days * DAY_MS));
 }
 
-function id(userId: string, suffix: string): string {
-  return `${userId}_${suffix}`;
+function currentMonthDate(daysAgo: number): string {
+  const now = new Date();
+  const day = Math.max(1, now.getUTCDate() - daysAgo);
+  return dateOnly(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day)));
+}
+
+function previousMonthDate(day: number): string {
+  const now = new Date();
+  return dateOnly(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, day)));
 }
 
 function withoutId<T extends { id: string }>(value: T): Omit<T, 'id'> {
   const { id: _id, ...rest } = value;
   return rest;
+}
+
+async function setIfMissing(
+  database: Firestore,
+  batch: WriteBatch,
+  path: string[],
+  data: Record<string, unknown> | object,
+): Promise<boolean> {
+  const reference = doc(database, path.join('/'));
+  if ((await getDoc(reference)).exists()) return false;
+  batch.set(reference, data);
+  return true;
 }
 
 export interface DemoSeedResult {
@@ -51,43 +85,28 @@ export interface DemoSeedResult {
   transactions: number;
   budgets: number;
   goals: number;
-  recurringRules: number;
-  debts: number;
-  aiMemory: number;
-  aiActions: number;
-  chatLogs: number;
 }
 
 export async function seedDemoData(database: Firestore, userId: string, displayName: string | null): Promise<DemoSeedResult> {
   const batch = writeBatch(database);
   const timestamp = iso(new Date());
+  let writes = 0;
   const profile: Profile = {
-    displayName: displayName ?? 'Demo Finz',
+    displayName: displayName ?? 'Sahabat',
     schemaVersion: FINZ_SCHEMA_VERSION,
     aiConsentAt: timestamp,
     deletionRequestedAt: null,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
-  batch.set(doc(database, 'users', userId), profile);
+  if (await setIfMissing(database, batch, ['users', userId], profile)) writes += 1;
 
-  const walletIds = {
-    cash: id(userId, 'wallet_cash'),
-    bank: id(userId, 'wallet_bank'),
-    ewallet: id(userId, 'wallet_ewallet'),
-    emergency: id(userId, 'wallet_emergency'),
-    laptop: id(userId, 'wallet_laptop'),
-  };
-  const goalIds = {
-    emergency: id(userId, 'goal_emergency'),
-    laptop: id(userId, 'goal_laptop'),
-  };
   const wallets: Wallet[] = [
     {
-      id: walletIds.cash,
+      id: IDS.walletCash,
       name: 'Dompet tunai',
       type: 'cash',
-      balance: 808000,
+      balance: 808_000,
       currency: 'IDR',
       color: '#8a6a9a',
       icon: 'wallet',
@@ -100,10 +119,10 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: walletIds.bank,
+      id: IDS.walletBank,
       name: 'Rekening bank',
       type: 'bank',
-      balance: 4895000,
+      balance: 10_645_000,
       currency: 'IDR',
       color: '#2f6f78',
       icon: 'bank',
@@ -116,10 +135,10 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: walletIds.ewallet,
+      id: IDS.walletEwallet,
       name: 'E-wallet',
       type: 'ewallet',
-      balance: 147000,
+      balance: 147_000,
       currency: 'IDR',
       color: '#b08a5a',
       icon: 'phone',
@@ -132,32 +151,32 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: walletIds.emergency,
+      id: IDS.walletGoalEmergency,
       name: 'Kantong dana darurat',
       type: 'savings',
-      balance: 3500000,
+      balance: 3_500_000,
       currency: 'IDR',
       color: '#d99a1e',
       icon: 'target',
       archived: false,
       sortOrder: 3,
-      goalId: goalIds.emergency,
+      goalId: IDS.goalEmergency,
       deletedAt: null,
       version: 1,
       createdAt: timestamp,
       updatedAt: timestamp,
     },
     {
-      id: walletIds.laptop,
+      id: IDS.walletGoalLaptop,
       name: 'Kantong laptop',
       type: 'savings',
-      balance: 4000000,
+      balance: 4_000_000,
       currency: 'IDR',
       color: '#b4432b',
       icon: 'target',
       archived: false,
       sortOrder: 4,
-      goalId: goalIds.laptop,
+      goalId: IDS.goalLaptop,
       deletedAt: null,
       version: 1,
       createdAt: timestamp,
@@ -165,12 +184,11 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
     },
   ];
   for (const wallet of wallets) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.wallets, wallet.id), withoutId(wallet));
+    if (await setIfMissing(database, batch, ['users', userId, COLLECTIONS.wallets, wallet.id], withoutId(wallet))) writes += 1;
   }
 
-  const categoryIds = new Map(DEFAULT_CATEGORIES.map((category) => [category.key, id(userId, `category_${category.key}`)]));
   const categories: Category[] = DEFAULT_CATEGORIES.map((category) => ({
-    id: categoryIds.get(category.key)!,
+    id: category.id,
     name: category.name,
     type: category.type,
     icon: category.icon,
@@ -183,20 +201,19 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
     updatedAt: timestamp,
   }));
   for (const category of categories) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.categories, category.id), withoutId(category));
+    if (await setIfMissing(database, batch, ['users', userId, COLLECTIONS.categories, category.id], withoutId(category))) writes += 1;
   }
 
-  const category = (key: string): string => categoryIds.get(key)!;
   const transactions: Transaction[] = [
     {
-      id: id(userId, 'tx_opening_cash'),
+      id: IDS.openingCash,
       type: 'income',
-      amount: 350000,
-      walletId: walletIds.cash,
+      amount: 350_000,
+      walletId: IDS.walletCash,
       toWalletId: null,
-      categoryId: category('other-income'),
+      categoryId: OPENING_BALANCE_CATEGORY_ID,
       note: 'Saldo awal',
-      date: daysAgo(30),
+      date: previousMonthDate(15),
       source: 'manual',
       description: 'Saldo awal dompet tunai',
       payment: null,
@@ -206,14 +223,14 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: id(userId, 'tx_opening_bank'),
+      id: IDS.openingBank,
       type: 'income',
-      amount: 4250000,
-      walletId: walletIds.bank,
+      amount: 10_000_000,
+      walletId: IDS.walletBank,
       toWalletId: null,
-      categoryId: category('other-income'),
+      categoryId: OPENING_BALANCE_CATEGORY_ID,
       note: 'Saldo awal',
-      date: daysAgo(30),
+      date: previousMonthDate(15),
       source: 'manual',
       description: 'Saldo awal rekening bank',
       payment: null,
@@ -223,14 +240,14 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: id(userId, 'tx_opening_ewallet'),
+      id: IDS.openingEwallet,
       type: 'income',
-      amount: 500000,
-      walletId: walletIds.ewallet,
+      amount: 500_000,
+      walletId: IDS.walletEwallet,
       toWalletId: null,
-      categoryId: category('other-income'),
+      categoryId: OPENING_BALANCE_CATEGORY_ID,
       note: 'Saldo awal',
-      date: daysAgo(30),
+      date: previousMonthDate(15),
       source: 'manual',
       description: 'Saldo awal e-wallet',
       payment: null,
@@ -240,150 +257,14 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: id(userId, 'tx_01'),
-      type: 'income',
-      amount: 8500000,
-      walletId: walletIds.bank,
-      toWalletId: null,
-      categoryId: category('salary'),
-      note: 'Gaji bulan ini',
-      date: daysAgo(24),
-      source: 'manual',
-      description: 'Gaji bulanan',
-      payment: 'Transfer',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_02'),
-      type: 'expense',
-      amount: 28000,
-      walletId: walletIds.ewallet,
-      toWalletId: null,
-      categoryId: category('food'),
-      note: 'Kopi dan roti',
-      date: daysAgo(20),
-      source: 'manual',
-      description: 'Sarapan kopi',
-      payment: 'QRIS',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_03'),
-      type: 'expense',
-      amount: 185000,
-      walletId: walletIds.bank,
-      toWalletId: null,
-      categoryId: category('bills'),
-      note: 'Internet rumah',
-      date: daysAgo(18),
-      source: 'manual',
-      description: 'Tagihan internet',
-      payment: 'Debit',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_04'),
+      id: IDS.savingsEmergency,
       type: 'transfer',
-      amount: 500000,
-      walletId: walletIds.bank,
-      toWalletId: walletIds.cash,
-      categoryId: null,
-      note: 'Tarik tunai',
-      date: daysAgo(15),
-      source: 'manual',
-      description: 'Tarik tunai',
-      payment: 'Transfer',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_05'),
-      type: 'expense',
-      amount: 42000,
-      walletId: walletIds.cash,
-      toWalletId: null,
-      categoryId: category('transport'),
-      note: 'Ojek online',
-      date: daysAgo(12),
-      source: 'manual',
-      description: 'Transportasi kantor',
-      payment: 'Cash',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_06'),
-      type: 'expense',
-      amount: 325000,
-      walletId: walletIds.ewallet,
-      toWalletId: null,
-      categoryId: category('shopping'),
-      note: 'Belanja bulanan',
-      date: daysAgo(9),
-      source: 'manual',
-      description: 'Belanja kebutuhan rumah',
-      payment: 'OVO',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_07'),
-      type: 'expense',
-      amount: 120000,
-      walletId: walletIds.bank,
-      toWalletId: null,
-      categoryId: category('entertainment'),
-      note: 'Nonton bioskop',
-      date: daysAgo(6),
-      source: 'manual',
-      description: 'Hiburan akhir pekan',
-      payment: 'QRIS',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_08'),
-      type: 'income',
-      amount: 450000,
-      walletId: walletIds.bank,
-      toWalletId: null,
-      categoryId: category('other-income'),
-      note: 'Proyek sampingan',
-      date: daysAgo(4),
-      source: 'manual',
-      description: 'Proyek desain',
-      payment: 'Transfer',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'tx_savings_emergency'),
-      type: 'transfer',
-      amount: 3500000,
-      walletId: walletIds.bank,
-      toWalletId: walletIds.emergency,
+      amount: 3_500_000,
+      walletId: IDS.walletBank,
+      toWalletId: IDS.walletGoalEmergency,
       categoryId: null,
       note: 'Setoran dana darurat',
-      date: daysAgo(25),
+      date: previousMonthDate(20),
       source: 'manual',
       description: 'Setoran dana darurat',
       payment: null,
@@ -393,14 +274,14 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: id(userId, 'tx_savings_laptop'),
+      id: IDS.savingsLaptop,
       type: 'transfer',
-      amount: 4000000,
-      walletId: walletIds.bank,
-      toWalletId: walletIds.laptop,
+      amount: 4_000_000,
+      walletId: IDS.walletBank,
+      toWalletId: IDS.walletGoalLaptop,
       categoryId: null,
       note: 'Setoran laptop',
-      date: daysAgo(20),
+      date: previousMonthDate(20),
       source: 'manual',
       description: 'Setoran laptop baru',
       payment: null,
@@ -409,43 +290,152 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       createdAt: timestamp,
       updatedAt: timestamp,
     },
+    {
+      id: IDS.tx01,
+      type: 'income',
+      amount: 8_500_000,
+      walletId: IDS.walletBank,
+      toWalletId: null,
+      categoryId: 'category_salary',
+      note: 'Gaji bulan ini',
+      date: currentMonthDate(7),
+      source: 'manual',
+      description: 'Gaji bulanan',
+      payment: 'Transfer',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx02,
+      type: 'expense',
+      amount: 28_000,
+      walletId: IDS.walletEwallet,
+      toWalletId: null,
+      categoryId: 'category_food',
+      note: 'Kopi dan roti',
+      date: currentMonthDate(6),
+      source: 'manual',
+      description: 'Sarapan kopi',
+      payment: 'QRIS',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx03,
+      type: 'expense',
+      amount: 185_000,
+      walletId: IDS.walletBank,
+      toWalletId: null,
+      categoryId: 'category_bills',
+      note: 'Internet rumah',
+      date: currentMonthDate(5),
+      source: 'manual',
+      description: 'Tagihan internet',
+      payment: 'Debit',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx04,
+      type: 'transfer',
+      amount: 500_000,
+      walletId: IDS.walletBank,
+      toWalletId: IDS.walletCash,
+      categoryId: null,
+      note: 'Tarik tunai',
+      date: currentMonthDate(4),
+      source: 'manual',
+      description: 'Tarik tunai',
+      payment: 'Transfer',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx05,
+      type: 'expense',
+      amount: 42_000,
+      walletId: IDS.walletCash,
+      toWalletId: null,
+      categoryId: 'category_transport',
+      note: 'Ojek online',
+      date: currentMonthDate(3),
+      source: 'manual',
+      description: 'Transportasi kantor',
+      payment: 'Cash',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx06,
+      type: 'expense',
+      amount: 325_000,
+      walletId: IDS.walletEwallet,
+      toWalletId: null,
+      categoryId: 'category_shopping',
+      note: 'Belanja bulanan',
+      date: currentMonthDate(2),
+      source: 'manual',
+      description: 'Belanja kebutuhan rumah',
+      payment: 'OVO',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx07,
+      type: 'expense',
+      amount: 120_000,
+      walletId: IDS.walletBank,
+      toWalletId: null,
+      categoryId: 'category_entertainment',
+      note: 'Nonton bioskop',
+      date: currentMonthDate(1),
+      source: 'manual',
+      description: 'Hiburan akhir pekan',
+      payment: 'QRIS',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+    {
+      id: IDS.tx08,
+      type: 'income',
+      amount: 450_000,
+      walletId: IDS.walletBank,
+      toWalletId: null,
+      categoryId: 'category_other-income',
+      note: 'Proyek sampingan',
+      date: currentMonthDate(0),
+      source: 'manual',
+      description: 'Proyek desain',
+      payment: 'Transfer',
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
   ];
   for (const transaction of transactions) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.transactions, transaction.id), withoutId(transaction));
+    if (await setIfMissing(database, batch, ['users', userId, COLLECTIONS.transactions, transaction.id], withoutId(transaction))) writes += 1;
   }
 
   const budgets: Budget[] = [
     {
-      id: id(userId, 'budget_food'),
-      categoryId: category('food'),
-      monthlyLimit: 1500000,
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'budget_transport'),
-      categoryId: category('transport'),
-      monthlyLimit: 600000,
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'budget_shopping'),
-      categoryId: category('shopping'),
-      monthlyLimit: 800000,
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'budget_bills'),
-      categoryId: category('bills'),
-      monthlyLimit: 1000000,
+      id: IDS.budgetFood,
+      categoryId: 'category_food',
+      monthlyLimit: 1_500_000,
       deletedAt: null,
       version: 1,
       createdAt: timestamp,
@@ -453,14 +443,14 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
     },
   ];
   for (const budget of budgets) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.budgets, budget.id), withoutId(budget));
+    if (await setIfMissing(database, batch, ['users', userId, COLLECTIONS.budgets, budget.id], withoutId(budget))) writes += 1;
   }
 
   const goals: Goal[] = [
     {
-      id: goalIds.emergency,
+      id: IDS.goalEmergency,
       title: 'Dana darurat',
-      targetAmount: 15000000,
+      targetAmount: 15_000_000,
       deadline: daysFromNow(180),
       status: 'active',
       deletedAt: null,
@@ -469,9 +459,9 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
       updatedAt: timestamp,
     },
     {
-      id: goalIds.laptop,
+      id: IDS.goalLaptop,
       title: 'Laptop baru',
-      targetAmount: 12000000,
+      targetAmount: 12_000_000,
       deadline: daysFromNow(120),
       status: 'active',
       deletedAt: null,
@@ -481,142 +471,11 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
     },
   ];
   for (const goal of goals) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.goals, goal.id), withoutId(goal));
+    if (await setIfMissing(database, batch, ['users', userId, COLLECTIONS.goals, goal.id], withoutId(goal))) writes += 1;
   }
 
-  const recurringRules: RecurringRule[] = [
-    {
-      id: id(userId, 'recurring_salary'),
-      description: 'Gaji bulanan',
-      type: 'income',
-      amount: 8500000,
-      walletId: walletIds.bank,
-      categoryId: category('salary'),
-      payment: 'Transfer',
-      frequency: 'monthly',
-      interval: 1,
-      nextRunAt: daysFromNow(6),
-      active: true,
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'recurring_internet'),
-      description: 'Internet rumah',
-      type: 'expense',
-      amount: 185000,
-      walletId: walletIds.bank,
-      categoryId: category('bills'),
-      payment: 'Debit',
-      frequency: 'monthly',
-      interval: 1,
-      nextRunAt: daysFromNow(12),
-      active: true,
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-  ];
-  for (const rule of recurringRules) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.recurringRules, rule.id), withoutId(rule));
-  }
+  if (writes > 0) await batch.commit();
 
-  const debts: Debt[] = [
-    {
-      id: id(userId, 'debt_01'),
-      direction: 'receivable',
-      counterparty: 'Raka',
-      principal: 250000,
-      remaining: 250000,
-      walletId: null,
-      dueDate: daysFromNow(14),
-      status: 'open',
-      deletedAt: null,
-      version: 1,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-  ];
-  for (const debt of debts) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.debts, debt.id), withoutId(debt));
-  }
-
-  const aiMemory: AiMemory[] = [
-    {
-      id: id(userId, 'memory_preference'),
-      kind: 'preference',
-      key: 'gaya_catat',
-      value: 'Sebut nominal singkat seperti 25rb, lalu konfirmasi kategori.',
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-    {
-      id: id(userId, 'memory_summary'),
-      kind: 'summary',
-      key: 'ringkasan_bulan_ini',
-      value: 'Pengeluaran terbesar ada di belanja dan tagihan. Dana darurat masih 23 persen dari target.',
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    },
-  ];
-  for (const memory of aiMemory) {
-    batch.set(doc(database, 'users', userId, COLLECTIONS.aiMemory, memory.id), withoutId(memory));
-  }
-
-  const aiActions: AiActionLog[] = [
-    {
-      id: id(userId, 'action_01'),
-      entity: 'transaction',
-      operation: 'create',
-      summary: 'Mencatat sarapan kopi Rp 28.000',
-      before: [],
-      after: [{ id: id(userId, 'tx_02'), amount: 28000, description: 'Sarapan kopi' }],
-      kind: 'apply',
-      originActionId: null,
-      createdAt: timestamp,
-      expiresAt: Timestamp.fromMillis(Date.now() + 30 * DAY_MS),
-    },
-  ];
-  let aiActionCount = 0;
-  for (const action of aiActions) {
-    const reference = doc(database, 'users', userId, COLLECTIONS.aiActionLog, action.id);
-    if (!(await getDoc(reference)).exists()) {
-      batch.set(reference, withoutId(action));
-      aiActionCount += 1;
-    }
-  }
-
-  const chatLogs: ChatLog[] = [
-    {
-      id: id(userId, 'chat_01'),
-      sender: 'user',
-      messageText: 'Bulan ini aku boros di mana?',
-      attachedWidgetType: 'none',
-      widgetPayload: null,
-      createdAt: timestamp,
-    },
-    {
-      id: id(userId, 'chat_02'),
-      sender: 'ai',
-      messageText: 'Pengeluaran terbesar bulan ini ada di belanja dan tagihan. Mau aku bantu susun batas yang lebih nyaman?',
-      attachedWidgetType: 'chart',
-      widgetPayload: { type: 'category_breakdown' },
-      createdAt: timestamp,
-    },
-  ];
-  let chatLogCount = 0;
-  for (const chat of chatLogs) {
-    const reference = doc(database, 'users', userId, COLLECTIONS.chatLogs, chat.id);
-    if (!(await getDoc(reference)).exists()) {
-      batch.set(reference, withoutId(chat));
-      chatLogCount += 1;
-    }
-  }
-
-  await batch.commit();
   return {
     profileId: userId,
     wallets: wallets.length,
@@ -624,10 +483,5 @@ export async function seedDemoData(database: Firestore, userId: string, displayN
     transactions: transactions.length,
     budgets: budgets.length,
     goals: goals.length,
-    recurringRules: recurringRules.length,
-    debts: debts.length,
-    aiMemory: aiMemory.length,
-    aiActions: aiActionCount,
-    chatLogs: chatLogCount,
   };
 }
