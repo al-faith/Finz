@@ -19,6 +19,7 @@ import {
   DEFAULT_WALLETS,
   OPENING_BALANCE_CATEGORY_ID,
   type DefaultCategory,
+  type DefaultWallet,
 } from './defaults.ts';
 import {
   canArchiveSavingsWallet,
@@ -72,7 +73,7 @@ function documentData<T>(snapshot: { id: string; data: () => unknown }): T {
   return { id: snapshot.id, ...(snapshot.data() as Record<string, unknown>) } as T;
 }
 
-function categoryPayload(category: DefaultCategory): NewCategory {
+function categoryPayload(category: DefaultCategory, timestamp: string): Omit<Category, 'id'> {
   return {
     name: category.name,
     type: category.type,
@@ -82,7 +83,14 @@ function categoryPayload(category: DefaultCategory): NewCategory {
     archived: false,
     deletedAt: null,
     version: 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
   };
+}
+
+function walletPayload(wallet: DefaultWallet, timestamp: string): Omit<Wallet, 'id'> {
+  const { id: _id, ...rest } = wallet;
+  return { ...rest, createdAt: timestamp, updatedAt: timestamp };
 }
 
 function assertTransactionInput(input: Pick<Transaction, 'type' | 'amount' | 'walletId' | 'toWalletId' | 'categoryId'>): void {
@@ -231,7 +239,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     for (const category of DEFAULT_CATEGORIES) {
       const reference = doc(this.database, categoryPath(userId, category.id));
       if (!(await getDoc(reference)).exists()) {
-        batch.set(reference, categoryPayload(category));
+        batch.set(reference, categoryPayload(category, timestamp));
         writes += 1;
       }
     }
@@ -239,7 +247,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     for (const wallet of DEFAULT_WALLETS) {
       const reference = doc(this.database, walletPath(userId, wallet.id));
       if (!(await getDoc(reference)).exists()) {
-        batch.set(reference, withoutId(wallet));
+        batch.set(reference, walletPayload(wallet, timestamp));
         writes += 1;
       }
     }
@@ -283,7 +291,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       if (!openingCategory) throw new Error('Kategori saldo awal tidak ditemukan.');
       const categoryReference = doc(this.database, categoryPath(userId, OPENING_BALANCE_CATEGORY_ID));
       if (!(await getDoc(categoryReference)).exists()) {
-        batch.set(categoryReference, categoryPayload(openingCategory));
+        batch.set(categoryReference, categoryPayload(openingCategory, timestamp));
       }
 
       const transactionReference = doc(this.collection(userId, COLLECTIONS.transactions));

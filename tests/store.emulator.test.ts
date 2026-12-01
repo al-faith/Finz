@@ -1,0 +1,254 @@
+import test, { after, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import {
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import { doc, updateDoc } from 'firebase/firestore';
+
+import { createFirestoreFinzDataStore } from '../src/data/v2/firestore-store.ts';
+import { goalCollected } from '../src/data/v2/money.ts';
+import type { NewGoal, NewTransaction, Wallet } from '../src/data/v2/models.ts';
+
+const ALICE = 'alice';
+const BOB = 'bob';
+
+let testEnv: RulesTestEnvironment;
+
+before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: 'finz-store-test',
+    firestore: {
+      host: '127.0.0.1',
+      port: 8080,
+      rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'),
+    },
+  });
+});
+
+after(async () => {
+  await testEnv.cleanup();
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+});
+
+function storeFor(uid = ALICE) {
+  return createFirestoreFinzDataStore(testEnv.authenticatedContext(uid).firestore());
+}
+
+function currentMonth(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function balanceOf(wallets: readonly Wallet[], id: string): number {
+  const wallet = wallets.find((item) => item.id === id);
+  assert.ok(wallet, `dompet ${id} tidak ditemukan`);
+  return wallet.balance;
+}
+
+function transaction(overrides: Partial<NewTransaction> = {}): NewTransaction {
+  return {
+    type: 'expense',
+    amount: 10_000,
+    walletId: 'wallet_bank',
+    toWalletId: null,
+    categoryId: 'category_food',
+    note: 'Uji',
+    date: today(),
+    source: 'manual',
+    description: 'Uji transaksi',
+    payment: null,
+    deletedAt: null,
+    version: 1,
+    ...overrides,
+  };
+}
+
+function goal(overrides: Partial<NewGoal> = {}): NewGoal {
+  return {
+    title: 'Liburan',
+    targetAmount: 5_000_000,
+    deadline: null,
+    status: 'active',
+    deletedAt: null,
+    version: 1,
+    ...overrides,
+  };
+}
+
+test('bootstrap dua kali idempoten dan memakai ID default deterministik', async () => {
+  const store = storeFor();
+  const first = await store.ensureBootstrap(ALICE, 'Alice');
+  const second = await store.ensureBootstrap(ALICE, 'Alice');
+
+  assert.equal(first.profile.displayName, 'Alice');
+  assert.deepEqual(second, first);
+  assert.deepEqual(second.wallets.map((item) => item.id).sort(), ['wallet_bank', 'wallet_cash', 'wallet_ewallet']);
+  assert.deepEqual(second.categories.map((item) => item.id).sort(), [
+    'category_bills',
+    'category_entertainment',
+    'category_food',
+    'category_other',
+    'category_other-income',
+    'category_salary',
+    'category_shopping',
+    'category_transport',
+    'saldo-awal',
+  ]);
+  assert.equal(second.wallets.every((item) => item.balance === 0), true);
+});
+
+test('pemasukan, pengeluaran, dan transfer mengubah saldo dompet secara atomik', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+
+  await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+  await store.createTransaction(ALICE, transaction({ amount: 250_000, description: 'Makan' }));
+  await store.createTransaction(ALICE, transaction({
+    type: 'transfer',
+    amount: 300_000,
+    walletId: 'wallet_bank',
+    toWalletId: 'wallet_ewallet',
+    categoryId: null,
+    description: 'Isi e-wallet',
+  }));
+
+  const wallets = await store.listWallets(ALICE);
+  assert.equal(balanceOf(wallets, 'wallet_bank'), 450_000);
+  assert.equal(balanceOf(wallets, 'wallet_ewallet'), 300_000);
+  assert.equal(balanceOf(wallets, 'wallet_cash'), 0);
+
+  const transactions = await store.listTransactions(ALICE, currentMonth());
+  assert.equal(transactions.length, 3);
+});
+
+test('edit, soft delete, dan restore transaksi mengikuti delta saldo', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+  const created = await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+
+  const edited = await store.updateTransaction(ALICE, created.id, { amount: 1_200_000 });
+  assert.equal(edited.amount, 1_200_000);
+  assert.equal(balanceOf(await store.listWallets(ALICE), 'wallet_bank'), 1_200_000);
+
+  await store.softDeleteTransaction(ALICE, created.id);
+  assert.equal(balanceOf(await store.listWallets(ALICE), 'wallet_bank'), 0);
+  assert.equal((await store.listTransactions(ALICE, currentMonth())).length, 0);
+
+  await store.restoreTransaction(ALICE, created.id);
+  assert.equal(balanceOf(await store.listWallets(ALICE), 'wallet_bank'), 1_200_000);
+  assert.equal((await store.listTransactions(ALICE, currentMonth())).length, 1);
+});
+
+test('goal membuat kantong savings, deposit, withdraw, dan menjaga saldo saat ditutup', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+  await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 2_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+
+  const created = await store.createGoal(ALICE, goal());
+  assert.equal(created.wallet.type, 'savings');
+  assert.equal(created.wallet.goalId, created.goal.id);
+  assert.equal(created.wallet.balance, 0);
+
+  await store.depositToGoal(ALICE, created.goal.id, 'wallet_bank', 1_000_000);
+  const funded = await store.listWallets(ALICE);
+  assert.equal(balanceOf(funded, 'wallet_bank'), 1_000_000);
+  assert.equal(balanceOf(funded, created.wallet.id), 1_000_000);
+  assert.equal(goalCollected(created.goal, funded), 1_000_000);
+
+  await assert.rejects(
+    () => store.deleteGoal(ALICE, created.goal.id),
+    /kantong nol/,
+  );
+  await assert.rejects(
+    () => store.updateGoal(ALICE, created.goal.id, { status: 'completed' }),
+    /kantong nol/,
+  );
+
+  await store.withdrawFromGoal(ALICE, created.goal.id, 'wallet_cash', 1_000_000);
+  const emptied = await store.listWallets(ALICE);
+  assert.equal(balanceOf(emptied, created.wallet.id), 0);
+  assert.equal(balanceOf(emptied, 'wallet_cash'), 1_000_000);
+
+  await store.deleteGoal(ALICE, created.goal.id);
+  assert.equal((await store.listGoals(ALICE)).length, 0);
+});
+
+test('recomputeBalances memperbaiki saldo dari transaksi aktif lewat admin', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+  await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+  await store.createTransaction(ALICE, transaction({ amount: 250_000, description: 'Makan' }));
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'users', ALICE, 'wallets', 'wallet_bank'), { balance: 999 });
+  });
+  assert.equal(balanceOf(await store.listWallets(ALICE), 'wallet_bank'), 999);
+
+  const adjusted = await store.recomputeBalances(ALICE);
+  assert.equal(adjusted, 1);
+  assert.equal(balanceOf(await store.listWallets(ALICE), 'wallet_bank'), 750_000);
+});
+
+test('dua client bersamaan memakai increment sehingga saldo tidak hilang', async () => {
+  const first = storeFor();
+  await first.ensureBootstrap(ALICE, 'Alice');
+  await first.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+
+  const second = storeFor();
+  await Promise.all([
+    first.createTransaction(ALICE, transaction({ amount: 100_000, description: 'Belanja A' })),
+    second.createTransaction(ALICE, transaction({ amount: 100_000, description: 'Belanja B' })),
+  ]);
+
+  assert.equal(balanceOf(await first.listWallets(ALICE), 'wallet_bank'), 800_000);
+});
+
+test('listTransactions hanya berisi transaksi aktif milik pengguna', async () => {
+  const alice = storeFor();
+  const bob = storeFor(BOB);
+  await alice.ensureBootstrap(ALICE, 'Alice');
+  await bob.ensureBootstrap(BOB, 'Bob');
+
+  const active = await alice.createTransaction(ALICE, transaction({ description: 'Aktif' }));
+  const deleted = await alice.createTransaction(ALICE, transaction({ description: 'Terhapus' }));
+  await alice.softDeleteTransaction(ALICE, deleted.id);
+  await bob.createTransaction(BOB, transaction({ description: 'Milik Bob' }));
+
+  const aliceTransactions = await alice.listTransactions(ALICE, currentMonth());
+  assert.deepEqual(aliceTransactions.map((item) => item.id), [active.id]);
+  assert.equal(aliceTransactions.some((item) => item.description === 'Milik Bob'), false);
+});

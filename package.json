@@ -9,7 +9,8 @@
     "build": "tsc -b && vite build",
     "test": "node --test tests/money.test.ts tests/model-rules-drift.test.ts tests/savings-demo.test.ts tests/app-format.test.ts tests/no-client-llm.test.ts tests/store-queries.test.ts",
     "test:rules": "firebase emulators:exec --only firestore \"node --test tests/firestore.rules.test.ts\"",
-    "test:all": "pnpm test && pnpm test:rules",
+    "test:store": "firebase emulators:exec --only firestore \"node --test tests/store.emulator.test.ts\"",
+    "test:all": "pnpm test && pnpm test:rules && pnpm test:store",
     "emulators": "firebase emulators:start --only auth,firestore",
     "seed": "node --env-file=.env.local scripts/seed-demo.ts",
     "preview": "vite preview"
