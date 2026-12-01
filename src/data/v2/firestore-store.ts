@@ -4,14 +4,16 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   query,
   setDoc,
   updateDoc,
   where,
+  Timestamp,
   type Firestore,
 } from 'firebase/firestore';
 
-import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from './defaults.ts';
+import { DEFAULT_WALLETS, defaultCategoryInputs } from './defaults.ts';
 import {
   COLLECTIONS,
   FINZ_SCHEMA_VERSION,
@@ -36,6 +38,7 @@ import {
   type NewWallet,
   type Profile,
   type RecurringRule,
+  type SubcollectionName,
   type Transaction,
   type TransactionFilters,
   type Wallet,
@@ -44,9 +47,10 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AI_ACTION_TTL_DAYS = 30;
 
-type UserOwned = {
+type SoftOwned = {
   id: string;
-  userId: string;
+  deletedAt: string | null;
+  version: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -70,7 +74,10 @@ function documentData<T>(snapshot: { id: string; data: () => unknown }): T {
 export interface FinzDataStore {
   getProfile(userId: string): Promise<Profile | null>;
   ensureBootstrap(userId: string, displayName: string | null): Promise<BootstrapResult>;
-  updateProfile(userId: string, patch: Partial<Pick<Profile, 'displayName' | 'aiConsentAt'>>): Promise<Profile>;
+  updateProfile(
+    userId: string,
+    patch: Partial<Pick<Profile, 'displayName' | 'aiConsentAt' | 'deletionRequestedAt'>>,
+  ): Promise<Profile>;
 
   listWallets(userId: string): Promise<Wallet[]>;
   createWallet(userId: string, input: NewWallet): Promise<Wallet>;
@@ -127,41 +134,65 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     this.database = database;
   }
 
-  private collection(name: string) {
-    return collection(this.database, name);
+  private collection(userId: string, name: SubcollectionName) {
+    return collection(this.database, 'users', userId, name);
   }
 
-  private document(name: string, id: string) {
-    return doc(this.database, name, id);
+  private document(userId: string, name: SubcollectionName, id: string) {
+    return doc(this.database, 'users', userId, name, id);
   }
 
-  private async listOwned<T>(userId: string, name: string): Promise<T[]> {
-    const snapshot = await getDocs(query(this.collection(name), where('userId', '==', userId)));
+  private profileDocument(userId: string) {
+    return doc(this.database, 'users', userId);
+  }
+
+  private async listOwned<T>(userId: string, name: SubcollectionName): Promise<T[]> {
+    const reference = this.collection(userId, name);
+    const snapshot = await getDocs(query(reference, where('deletedAt', '==', null)));
     return snapshot.docs.map((item) => documentData<T>(item));
   }
 
-  private async createOwned<T extends UserOwned, I extends object>(userId: string, name: string, input: I): Promise<T> {
-    const reference = doc(this.collection(name));
+  private async listPlain<T>(userId: string, name: SubcollectionName): Promise<T[]> {
+    const snapshot = await getDocs(this.collection(userId, name));
+    return snapshot.docs.map((item) => documentData<T>(item));
+  }
+
+  private async createOwned<T extends SoftOwned, I extends object>(
+    userId: string,
+    name: SubcollectionName,
+    input: I,
+  ): Promise<T> {
+    const reference = doc(this.collection(userId, name));
     const timestamp = nowIso();
-    const payload = { ...input, userId, createdAt: timestamp, updatedAt: timestamp };
+    const payload = { ...input, deletedAt: null, version: 1, createdAt: timestamp, updatedAt: timestamp };
     await setDoc(reference, payload);
     return { id: reference.id, ...payload } as unknown as T;
   }
 
-  private async updateOwned<T extends UserOwned>(name: string, id: string, patch: object): Promise<T> {
-    const reference = this.document(name, id);
-    await updateDoc(reference, { ...patch, updatedAt: nowIso() });
+  private async updateOwned<T extends SoftOwned>(
+    userId: string,
+    name: SubcollectionName,
+    id: string,
+    patch: object,
+  ): Promise<T> {
+    const reference = this.document(userId, name, id);
+    await updateDoc(reference, { ...patch, version: increment(1), updatedAt: nowIso() });
     const snapshot = await getDoc(reference);
     if (!snapshot.exists()) throw new Error('Data tidak ditemukan setelah diperbarui.');
     return documentData<T>(snapshot);
   }
 
-  private async deleteOwned(name: string, id: string): Promise<void> {
-    await deleteDoc(this.document(name, id));
+  private async softDeleteOwned(userId: string, name: SubcollectionName, id: string): Promise<void> {
+    const reference = this.document(userId, name, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const current = snapshot.data() as { deletedAt?: string | null };
+    if (current.deletedAt != null) return;
+    await updateDoc(reference, { deletedAt: nowIso(), version: increment(1), updatedAt: nowIso() });
   }
 
   async getProfile(userId: string): Promise<Profile | null> {
-    const snapshot = await getDoc(this.document(COLLECTIONS.profiles, userId));
+    const snapshot = await getDoc(this.profileDocument(userId));
     return snapshot.exists() ? (snapshot.data() as Profile) : null;
   }
 
@@ -171,25 +202,13 @@ export class FirestoreFinzDataStore implements FinzDataStore {
 
     let wallets = await this.listWallets(userId);
     if (wallets.length === 0) {
-      const defaultWallet = DEFAULT_WALLETS[0];
-      await this.createWallet(userId, { ...defaultWallet, openingBalance: 0 });
+      await this.createWallet(userId, DEFAULT_WALLETS[0]);
       wallets = await this.listWallets(userId);
     }
 
     let categories = await this.listCategories(userId);
     if (categories.length === 0) {
-      await Promise.all(
-        DEFAULT_CATEGORIES.map((category) =>
-          this.createCategory(userId, {
-            name: category.name,
-            type: category.type,
-            icon: category.icon,
-            color: category.color,
-            isDefault: true,
-            archived: false,
-          }),
-        ),
-      );
+      await Promise.all(defaultCategoryInputs().map((category) => this.createCategory(userId, category)));
       categories = await this.listCategories(userId);
     }
 
@@ -199,19 +218,22 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   private async createProfile(userId: string, displayName: string | null): Promise<Profile> {
     const timestamp = nowIso();
     const profile: Profile = {
-      userId,
       displayName,
       schemaVersion: FINZ_SCHEMA_VERSION,
       aiConsentAt: null,
+      deletionRequestedAt: null,
       createdAt: timestamp,
       updatedAt: timestamp,
     };
-    await setDoc(this.document(COLLECTIONS.profiles, userId), profile);
+    await setDoc(this.profileDocument(userId), profile);
     return profile;
   }
 
-  async updateProfile(userId: string, patch: Partial<Pick<Profile, 'displayName' | 'aiConsentAt'>>): Promise<Profile> {
-    const reference = this.document(COLLECTIONS.profiles, userId);
+  async updateProfile(
+    userId: string,
+    patch: Partial<Pick<Profile, 'displayName' | 'aiConsentAt' | 'deletionRequestedAt'>>,
+  ): Promise<Profile> {
+    const reference = this.profileDocument(userId);
     await updateDoc(reference, { ...patch, updatedAt: nowIso() });
     const snapshot = await getDoc(reference);
     if (!snapshot.exists()) throw new Error('Profil tidak ditemukan.');
@@ -227,11 +249,11 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateWallet(userId: string, id: string, patch: Partial<NewWallet>): Promise<Wallet> {
-    return this.updateOwned<Wallet>(COLLECTIONS.wallets, id, patch);
+    return this.updateOwned<Wallet>(userId, COLLECTIONS.wallets, id, patch);
   }
 
   deleteWallet(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.wallets, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.wallets, id);
   }
 
   listCategories(userId: string): Promise<Category[]> {
@@ -243,11 +265,11 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateCategory(userId: string, id: string, patch: Partial<NewCategory>): Promise<Category> {
-    return this.updateOwned<Category>(COLLECTIONS.categories, id, patch);
+    return this.updateOwned<Category>(userId, COLLECTIONS.categories, id, patch);
   }
 
   deleteCategory(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.categories, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.categories, id);
   }
 
   async listTransactions(userId: string, filters: TransactionFilters = {}): Promise<Transaction[]> {
@@ -271,11 +293,11 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateTransaction(userId: string, id: string, patch: Partial<NewTransaction>): Promise<Transaction> {
-    return this.updateOwned<Transaction>(COLLECTIONS.transactions, id, patch);
+    return this.updateOwned<Transaction>(userId, COLLECTIONS.transactions, id, patch);
   }
 
   deleteTransaction(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.transactions, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.transactions, id);
   }
 
   listBudgets(userId: string): Promise<Budget[]> {
@@ -287,11 +309,11 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateBudget(userId: string, id: string, patch: Partial<NewBudget>): Promise<Budget> {
-    return this.updateOwned<Budget>(COLLECTIONS.budgets, id, patch);
+    return this.updateOwned<Budget>(userId, COLLECTIONS.budgets, id, patch);
   }
 
   deleteBudget(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.budgets, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.budgets, id);
   }
 
   listGoals(userId: string): Promise<Goal[]> {
@@ -303,11 +325,11 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateGoal(userId: string, id: string, patch: Partial<NewGoal>): Promise<Goal> {
-    return this.updateOwned<Goal>(COLLECTIONS.goals, id, patch);
+    return this.updateOwned<Goal>(userId, COLLECTIONS.goals, id, patch);
   }
 
   deleteGoal(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.goals, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.goals, id);
   }
 
   listRecurringRules(userId: string): Promise<RecurringRule[]> {
@@ -319,11 +341,11 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateRecurringRule(userId: string, id: string, patch: Partial<NewRecurringRule>): Promise<RecurringRule> {
-    return this.updateOwned<RecurringRule>(COLLECTIONS.recurringRules, id, patch);
+    return this.updateOwned<RecurringRule>(userId, COLLECTIONS.recurringRules, id, patch);
   }
 
   deleteRecurringRule(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.recurringRules, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.recurringRules, id);
   }
 
   listDebts(userId: string): Promise<Debt[]> {
@@ -335,55 +357,66 @@ export class FirestoreFinzDataStore implements FinzDataStore {
   }
 
   updateDebt(userId: string, id: string, patch: Partial<NewDebt>): Promise<Debt> {
-    return this.updateOwned<Debt>(COLLECTIONS.debts, id, patch);
+    return this.updateOwned<Debt>(userId, COLLECTIONS.debts, id, patch);
   }
 
   deleteDebt(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.debts, id);
+    return this.softDeleteOwned(userId, COLLECTIONS.debts, id);
   }
 
   listAiMemory(userId: string): Promise<AiMemory[]> {
-    return this.listOwned<AiMemory>(userId, COLLECTIONS.aiMemory);
+    return this.listPlain<AiMemory>(userId, COLLECTIONS.aiMemory);
   }
 
-  createAiMemory(userId: string, input: NewAiMemory): Promise<AiMemory> {
-    return this.createOwned<AiMemory, NewAiMemory>(userId, COLLECTIONS.aiMemory, input);
+  async createAiMemory(userId: string, input: NewAiMemory): Promise<AiMemory> {
+    const reference = doc(this.collection(userId, COLLECTIONS.aiMemory));
+    const timestamp = nowIso();
+    const payload = { ...input, createdAt: timestamp, updatedAt: timestamp };
+    await setDoc(reference, payload);
+    return { id: reference.id, ...payload };
   }
 
-  updateAiMemory(userId: string, id: string, patch: Partial<NewAiMemory>): Promise<AiMemory> {
-    return this.updateOwned<AiMemory>(COLLECTIONS.aiMemory, id, patch);
+  async updateAiMemory(userId: string, id: string, patch: Partial<NewAiMemory>): Promise<AiMemory> {
+    const reference = this.document(userId, COLLECTIONS.aiMemory, id);
+    await updateDoc(reference, { ...patch, updatedAt: nowIso() });
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) throw new Error('Memori tidak ditemukan setelah diperbarui.');
+    return documentData<AiMemory>(snapshot);
   }
 
   deleteAiMemory(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.aiMemory, id);
+    return deleteDoc(this.document(userId, COLLECTIONS.aiMemory, id));
   }
 
   async listAiActions(userId: string, limit = 50): Promise<AiActionLog[]> {
-    const rows = sortByCreatedDesc(await this.listOwned<AiActionLog>(userId, COLLECTIONS.aiActionLog));
+    const rows = sortByCreatedDesc(await this.listPlain<AiActionLog>(userId, COLLECTIONS.aiActionLog));
     return rows.slice(0, Math.max(0, limit));
   }
 
   async appendAiAction(userId: string, input: NewAiActionLog): Promise<AiActionLog> {
     const createdAt = input.createdAt ?? nowIso();
-    const expiresAt = input.expiresAt ?? new Date(new Date(createdAt).getTime() + AI_ACTION_TTL_DAYS * DAY_MS).toISOString();
-    const reference = doc(this.collection(COLLECTIONS.aiActionLog));
-    const payload = { ...input, userId, createdAt, expiresAt };
+    const expiresAt =
+      input.expiresAt ?? Timestamp.fromMillis(new Date(createdAt).getTime() + AI_ACTION_TTL_DAYS * DAY_MS);
+    const reference = doc(this.collection(userId, COLLECTIONS.aiActionLog));
+    const payload = { ...input, createdAt, expiresAt };
+    await setDoc(reference, payload);
+    return { id: reference.id, ...payload } as AiActionLog;
+  }
+
+  async listChatLogs(userId: string, limit = 100): Promise<ChatLog[]> {
+    const rows = sortByCreatedDesc(await this.listPlain<ChatLog>(userId, COLLECTIONS.chatLogs));
+    return rows.slice(0, Math.max(0, limit));
+  }
+
+  async appendChatLog(userId: string, input: NewChatLog): Promise<ChatLog> {
+    const reference = doc(this.collection(userId, COLLECTIONS.chatLogs));
+    const payload = { ...input, createdAt: input.createdAt ?? nowIso() };
     await setDoc(reference, payload);
     return { id: reference.id, ...payload };
   }
 
-  listChatLogs(userId: string, limit = 100): Promise<ChatLog[]> {
-    return this.listOwned<ChatLog>(userId, COLLECTIONS.chatLogs).then((rows) => sortByCreatedDesc(rows).slice(0, Math.max(0, limit)));
-  }
-
-  appendChatLog(userId: string, input: NewChatLog): Promise<ChatLog> {
-    const reference = doc(this.collection(COLLECTIONS.chatLogs));
-    const payload = { ...input, userId, createdAt: input.createdAt ?? nowIso() };
-    return setDoc(reference, payload).then(() => ({ id: reference.id, ...payload }));
-  }
-
   deleteChatLog(userId: string, id: string): Promise<void> {
-    return this.deleteOwned(COLLECTIONS.chatLogs, id);
+    return deleteDoc(this.document(userId, COLLECTIONS.chatLogs, id));
   }
 }
 

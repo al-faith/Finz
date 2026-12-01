@@ -35,10 +35,12 @@ export function transactionDeltaForWallet(transaction: Transaction, walletId: st
 }
 
 export function walletBalance(wallet: Wallet, transactions: readonly Transaction[], asOfDate?: string): number {
+  const legacyOpening = (wallet as Wallet & { openingBalance?: number }).openingBalance;
+  const opening = typeof legacyOpening === 'number' ? legacyOpening : wallet.balance;
   const balance = transactions.reduce((total, transaction) => {
     if (asOfDate && transaction.date > asOfDate) return total;
     return total + transactionDeltaForWallet(transaction, wallet.id);
-  }, wallet.openingBalance);
+  }, opening);
   return balance;
 }
 

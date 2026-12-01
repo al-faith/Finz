@@ -1,4 +1,4 @@
-import type { CategoryType, NewCategory, NewWallet, PaymentMethod } from './models.ts';
+import type { CategoryType, NewCategory, NewWallet } from './models.ts';
 
 export interface DefaultCategory {
   key: string;
@@ -19,13 +19,49 @@ export const DEFAULT_CATEGORIES: readonly DefaultCategory[] = [
   { key: 'other', name: 'Lainnya', type: 'expense', icon: 'more', color: '#7d746a' },
 ];
 
-export const DEFAULT_WALLETS: readonly Omit<NewWallet, 'openingBalance'>[] = [
-  { name: 'Dompet tunai', type: 'cash', currency: 'IDR', color: '#8a6a9a', icon: 'wallet', archived: false, sortOrder: 0 },
-  { name: 'Rekening bank', type: 'bank', currency: 'IDR', color: '#2f6f78', icon: 'bank', archived: false, sortOrder: 1 },
-  { name: 'E-wallet', type: 'ewallet', currency: 'IDR', color: '#b08a5a', icon: 'phone', archived: false, sortOrder: 2 },
+export const DEFAULT_WALLETS: readonly NewWallet[] = [
+  {
+    name: 'Dompet tunai',
+    type: 'cash',
+    balance: 0,
+    currency: 'IDR',
+    color: '#8a6a9a',
+    icon: 'wallet',
+    archived: false,
+    sortOrder: 0,
+    goalId: null,
+    deletedAt: null,
+    version: 1,
+  },
+  {
+    name: 'Rekening bank',
+    type: 'bank',
+    balance: 0,
+    currency: 'IDR',
+    color: '#2f6f78',
+    icon: 'bank',
+    archived: false,
+    sortOrder: 1,
+    goalId: null,
+    deletedAt: null,
+    version: 1,
+  },
+  {
+    name: 'E-wallet',
+    type: 'ewallet',
+    balance: 0,
+    currency: 'IDR',
+    color: '#b08a5a',
+    icon: 'phone',
+    archived: false,
+    sortOrder: 2,
+    goalId: null,
+    deletedAt: null,
+    version: 1,
+  },
 ];
 
-export const DEFAULT_PAYMENT: PaymentMethod = 'QRIS';
+export const DEFAULT_PAYMENT = 'QRIS';
 
 export function defaultCategoryInputs(): NewCategory[] {
   return DEFAULT_CATEGORIES.map((category) => ({
@@ -35,5 +71,7 @@ export function defaultCategoryInputs(): NewCategory[] {
     color: category.color,
     isDefault: true,
     archived: false,
+    deletedAt: null,
+    version: 1,
   }));
 }
