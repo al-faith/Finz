@@ -326,6 +326,16 @@ Tidak ada konsep transaksi masa depan di MVP: transaksi bertanggal masa depan te
 
 Perubahan saldo dilakukan dengan `increment()` dalam batch/transaksi yang sama dengan dokumen transaksi. "Hitung ulang saldo" menghitung ulang dari riwayat transaksi untuk rekonsiliasi.
 
+### Total bulanan
+
+Keputusan D3a: total bulanan memakai opsi (a), yaitu membaca semua transaksi bulan berjalan lewat SATU snapshot bersama yang dipakai semua layar, bukan query total per layar.
+
+`listMonthTransactions(uid, 'YYYY-MM')` mengembalikan `{ items, truncated }` dari query `deletedAt == null` + rentang `date`, urut `date DESC`, `limit(1001)`. Hasil dibatasi 1000 dokumen; `truncated = true` bila ada dokumen ke-1001. Query ini memakai indeks komposit `transactions(deletedAt, date DESC)` yang sudah ada; tidak ada indeks baru.
+
+`periodSummary(items, truncated)` mengembalikan pemasukan, pengeluaran, arus kas, rata-rata harian, dan `complete: boolean` (`false` bila truncated). Transaksi berkategori `saldo-awal` tetap dikecualikan dari ringkasan, tetapi tetap dipakai untuk saldo dompet.
+
+Jika `truncated = true`, UI WAJIB menampilkan penanda "belum lengkap" pada ringkasan bulanan; dilarang menampilkan total seolah-olah lengkap. Daftar Transaksi memakai paginasi 50 per halaman dengan cursor, terpisah dari snapshot ringkasan. Opsi (c) dokumen ringkasan ditunda dan dipertimbangkan kembali hanya bila ada grafik tren multi-bulan atau pengukuran nyata menunjukkan kuota terancam. Opsi (b) agregasi bukan jalur utama karena tidak bisa offline.
+
 Ringkasan bulanan (pemasukan, pengeluaran, arus kas, rasio tabungan, rata-rata, dan proyeksi) mengecualikan transaksi berkategori `saldo-awal`. Saldo dompet tetap memakai transaksi tersebut.
 
 Perhitungan budget dan proyeksi:
