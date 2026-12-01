@@ -6,10 +6,10 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, updateDoc, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, updateDoc, writeBatch, type Firestore } from 'firebase/firestore';
 
 import { createFirestoreFinzDataStore, GoalHasBalanceError } from '../src/data/v2/firestore-store.ts';
-import { goalCollected } from '../src/data/v2/money.ts';
+import { goalCollected, monthBounds, periodSummary } from '../src/data/v2/money.ts';
 import type { NewGoal, NewTransaction, Wallet } from '../src/data/v2/models.ts';
 import { seedDemoData } from '../src/data/v2/seed.ts';
 
@@ -47,6 +47,48 @@ function currentMonth(): string {
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function shiftDate(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+async function seedTransactionDocuments(
+  userId: string,
+  count: number,
+  date: string,
+  startIndex = 0,
+): Promise<void> {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    for (let offset = 0; offset < count; offset += 400) {
+      const size = Math.min(400, count - offset);
+      const batch = writeBatch(database);
+      for (let index = 0; index < size; index += 1) {
+        const id = `bulk_${startIndex + offset + index}`;
+        batch.set(doc(database, 'users', userId, 'transactions', id), {
+          type: 'expense',
+          amount: 1000,
+          walletId: 'wallet_bank',
+          toWalletId: null,
+          categoryId: 'category_food',
+          note: null,
+          date,
+          source: 'manual',
+          description: 'Bulk',
+          payment: null,
+          deletedAt: null,
+          version: 1,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        });
+      }
+      await batch.commit();
+    }
+  });
 }
 
 function balanceOf(wallets: readonly Wallet[], id: string): number {
@@ -384,6 +426,46 @@ test('listTransactions hanya berisi transaksi aktif milik pengguna', async () =>
   const aliceTransactions = await alice.listTransactions(ALICE, currentMonth());
   assert.deepEqual(aliceTransactions.map((item) => item.id), [active.id]);
   assert.equal(aliceTransactions.some((item) => item.description === 'Milik Bob'), false);
+});
+
+test('listMonthTransactions hanya bulan berjalan, aktif, milik sendiri, dan urut terbaru', async () => {
+  const alice = storeFor();
+  const bob = storeFor(BOB);
+  await alice.ensureBootstrap(ALICE, 'Alice');
+  await bob.ensureBootstrap(BOB, 'Bob');
+
+  const { startDate, endDate } = monthBounds(today());
+  const first = await alice.createTransaction(ALICE, transaction({ description: 'Hari pertama', date: startDate }));
+  const middle = await alice.createTransaction(ALICE, transaction({ description: 'Tengah', date: shiftDate(startDate, 1) }));
+  const last = await alice.createTransaction(ALICE, transaction({ description: 'Hari terakhir', date: endDate }));
+  const deleted = await alice.createTransaction(ALICE, transaction({ description: 'Terhapus', date: startDate }));
+  await alice.softDeleteTransaction(ALICE, deleted.id);
+  await alice.createTransaction(ALICE, transaction({ description: 'Bulan lalu', date: shiftDate(startDate, -1) }));
+  await alice.createTransaction(ALICE, transaction({ description: 'Bulan depan', date: shiftDate(endDate, 1) }));
+  await bob.createTransaction(BOB, transaction({ description: 'Milik Bob', date: endDate }));
+
+  const result = await alice.listMonthTransactions(ALICE, currentMonth());
+  assert.equal(result.truncated, false);
+  assert.deepEqual(result.items.map((item) => item.id), [last.id, middle.id, first.id]);
+  assert.equal(result.items.some((item) => item.description === 'Milik Bob'), false);
+});
+
+test('listMonthTransactions mengembalikan maksimal 1000 dan menandai truncated', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+  const date = today();
+
+  await seedTransactionDocuments(ALICE, 1000, date);
+  const complete = await store.listMonthTransactions(ALICE, currentMonth());
+  assert.equal(complete.items.length, 1000);
+  assert.equal(complete.truncated, false);
+  assert.equal(periodSummary(complete.items, complete.truncated, date).complete, true);
+
+  await seedTransactionDocuments(ALICE, 1, date, 1000);
+  const truncated = await store.listMonthTransactions(ALICE, currentMonth());
+  assert.equal(truncated.items.length, 1000);
+  assert.equal(truncated.truncated, true);
+  assert.equal(periodSummary(truncated.items, truncated.truncated, date).complete, false);
 });
 
 test('seed demo deterministik, idempoten, dan berisi 8 transaksi bulan ini', async () => {

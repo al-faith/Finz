@@ -9,6 +9,14 @@ export interface PeriodSummary {
   savingsRate: number;
 }
 
+export interface PeriodSummaryResult {
+  income: number;
+  expense: number;
+  cashFlow: number;
+  averageDailyExpense: number;
+  complete: boolean;
+}
+
 export interface WalletDelta {
   walletId: string;
   delta: number;
@@ -145,6 +153,22 @@ export function summarizePeriod(transactions: readonly Transaction[], startDate:
 
   const savingsRate = income > 0 ? (income - expense) / income : 0;
   return { income, expense, transferIn, transferOut, savingsRate };
+}
+
+export function periodSummary(
+  transactions: readonly Transaction[],
+  truncated: boolean,
+  today = new Date().toISOString().slice(0, 10),
+): PeriodSummaryResult {
+  const { startDate, endDate } = monthBounds(today);
+  const summary = summarizePeriod(transactions, startDate, endDate);
+  return {
+    income: summary.income,
+    expense: summary.expense,
+    cashFlow: summary.income - summary.expense,
+    averageDailyExpense: Math.round(summary.expense / elapsedDaysInMonth(today)),
+    complete: !truncated,
+  };
 }
 
 export function daysInMonth(year: number, month: number): number {

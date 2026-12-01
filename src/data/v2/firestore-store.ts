@@ -152,6 +152,11 @@ export class GoalHasBalanceError extends Error {
   }
 }
 
+export interface MonthTransactionList {
+  items: Transaction[];
+  truncated: boolean;
+}
+
 export interface FinzDataStore {
   getProfile(userId: string): Promise<Profile | null>;
   ensureBootstrap(userId: string, displayName: string | null): Promise<BootstrapResult>;
@@ -173,6 +178,7 @@ export interface FinzDataStore {
   listDebts(userId: string): Promise<Debt[]>;
 
   listTransactions(userId: string, month: string, pageSize?: number): Promise<Transaction[]>;
+  listMonthTransactions(userId: string, month: string): Promise<MonthTransactionList>;
   createTransaction(userId: string, input: NewTransaction): Promise<Transaction>;
   updateTransaction(userId: string, id: string, patch: Partial<NewTransaction>): Promise<Transaction>;
   softDeleteTransaction(userId: string, id: string): Promise<void>;
@@ -430,6 +436,26 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       ),
     );
     return snapshot.docs.map((item) => documentData<Transaction>(item));
+  }
+
+  async listMonthTransactions(userId: string, month: string): Promise<MonthTransactionList> {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Bulan harus berformat YYYY-MM.');
+    const { startDate, endDate } = monthBounds(`${month}-01`);
+    const snapshot = await getDocs(
+      query(
+        this.collection(userId, COLLECTIONS.transactions),
+        where('deletedAt', '==', null),
+        where('date', '>=', startDate),
+        where('date', '<=', endDate),
+        orderBy('date', 'desc'),
+        limit(1001),
+      ),
+    );
+    const truncated = snapshot.size > 1000;
+    return {
+      items: snapshot.docs.slice(0, 1000).map((item) => documentData<Transaction>(item)),
+      truncated,
+    };
   }
 
   async createTransaction(userId: string, input: NewTransaction): Promise<Transaction> {

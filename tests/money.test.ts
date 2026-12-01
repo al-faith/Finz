@@ -16,6 +16,7 @@ import {
   isNonNegativeInteger,
   isPositiveInteger,
   monthBounds,
+  periodSummary,
   projectedMonthlyExpense,
   recomputeBalance,
   remainingBudget,
@@ -375,6 +376,59 @@ test('proyeksi bulanan memakai hari berjalan, bukan total hari', () => {
   assert.deepEqual(monthBounds('2026-11-14'), { startDate: '2026-11-01', endDate: '2026-11-30' });
   assert.equal(averageDailyExpense(rows, '2026-11-14'), Math.round(200000 / 14));
   assert.equal(projectedMonthlyExpense(rows, '2026-11-14'), Math.round((200000 / 14) * 30));
+});
+
+test('periodSummary sama dengan hitungan langsung dan mengecualikan saldo awal', () => {
+  const rows = [
+    transaction({ id: 't_income', type: 'income', amount: 900000, walletId: walletCash.id, date: '2026-11-02' }),
+    transaction({
+      id: 't_opening',
+      type: 'income',
+      amount: 5000000,
+      walletId: walletCash.id,
+      categoryId: OPENING_BALANCE_CATEGORY_ID,
+      date: '2026-11-01',
+    }),
+    transaction({ id: 't_expense', type: 'expense', amount: 120000, walletId: walletCash.id, date: '2026-11-03' }),
+    transaction({
+      id: 't_deleted',
+      type: 'expense',
+      amount: 800000,
+      walletId: walletCash.id,
+      date: '2026-11-04',
+      deletedAt: '2026-11-05T00:00:00.000Z',
+      version: 2,
+    }),
+    transaction({
+      id: 't_transfer',
+      type: 'transfer',
+      amount: 50000,
+      walletId: walletCash.id,
+      toWalletId: walletBank.id,
+      categoryId: null,
+      date: '2026-11-05',
+    }),
+  ];
+
+  const summary = periodSummary(rows, false, '2026-11-14');
+  const active = rows.filter((item) => item.deletedAt == null && item.categoryId !== OPENING_BALANCE_CATEGORY_ID);
+  const directIncome = active.filter((item) => item.type === 'income').reduce((total, item) => total + item.amount, 0);
+  const directExpense = active.filter((item) => item.type === 'expense').reduce((total, item) => total + item.amount, 0);
+
+  assert.equal(summary.income, directIncome);
+  assert.equal(summary.expense, directExpense);
+  assert.equal(summary.cashFlow, directIncome - directExpense);
+  assert.equal(summary.averageDailyExpense, Math.round(directExpense / 14));
+  assert.equal(summary.complete, true);
+});
+
+test('periodSummary menandai hasil truncated sebagai belum lengkap', () => {
+  const summary = periodSummary([], true, '2026-11-14');
+  assert.equal(summary.income, 0);
+  assert.equal(summary.expense, 0);
+  assert.equal(summary.cashFlow, 0);
+  assert.equal(summary.averageDailyExpense, 0);
+  assert.equal(summary.complete, false);
 });
 
 test('sisa anggaran dan dana aman mengabaikan transaksi terhapus', () => {
