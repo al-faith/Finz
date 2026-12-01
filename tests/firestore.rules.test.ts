@@ -857,6 +857,11 @@ test('ai_action_log: setelah expiresAt diterima tanpa penanda', async () => {
   await assertSucceeds(deleteDoc(docRef(aliceDb(), 'alice', 'ai_action_log', 'past-no-marker')));
 });
 
+test('ai_action_log: log kedaluwarsa dan profil tidak ada tetap boleh dihapus', async () => {
+  await seedDoc('alice', 'ai_action_log', 'past-no-profile', actionLog({ expiresAt: PAST }));
+  await assertSucceeds(deleteDoc(docRef(aliceDb(), 'alice', 'ai_action_log', 'past-no-profile')));
+});
+
 test('ai_action_log: setelah profil dihapus tanpa penanda tetap ditolak sebelum expiresAt', async () => {
   const db = aliceDb();
   await assertSucceeds(setDoc(userDoc(db, 'alice'), profile({ deletionRequestedAt: null })));
