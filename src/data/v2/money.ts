@@ -1,4 +1,4 @@
-import type { Budget, Transaction, Wallet } from './models.ts';
+import type { Budget, Goal, Transaction, Wallet } from './models.ts';
 
 export interface PeriodSummary {
   income: number;
@@ -6,6 +6,11 @@ export interface PeriodSummary {
   transferIn: number;
   transferOut: number;
   savingsRate: number;
+}
+
+export interface WalletDelta {
+  walletId: string;
+  delta: number;
 }
 
 export function isPositiveInteger(value: unknown): value is number {
@@ -24,28 +29,89 @@ export function formatIDR(value: number): string {
   }).format(Math.round(value));
 }
 
-export function transactionDeltaForWallet(transaction: Transaction, walletId: string): number {
-  if (transaction.type === 'income') return transaction.walletId === walletId ? transaction.amount : 0;
-  if (transaction.type === 'expense') return transaction.walletId === walletId ? -transaction.amount : 0;
-  if (transaction.type === 'transfer') {
-    if (transaction.walletId === walletId) return -transaction.amount;
-    if (transaction.toWalletId === walletId) return transaction.amount;
+function rawTransactionDeltas(transaction: Transaction): WalletDelta[] {
+  if (transaction.type === 'income') {
+    return [{ walletId: transaction.walletId, delta: transaction.amount }];
   }
-  return 0;
+  if (transaction.type === 'expense') {
+    return [{ walletId: transaction.walletId, delta: -transaction.amount }];
+  }
+  if (transaction.type === 'transfer') {
+    const deltas: WalletDelta[] = [{ walletId: transaction.walletId, delta: -transaction.amount }];
+    if (transaction.toWalletId) {
+      deltas.push({ walletId: transaction.toWalletId, delta: transaction.amount });
+    }
+    return deltas;
+  }
+  return [];
 }
 
-export function walletBalance(wallet: Wallet, transactions: readonly Transaction[], asOfDate?: string): number {
-  const legacyOpening = (wallet as Wallet & { openingBalance?: number }).openingBalance;
-  const opening = typeof legacyOpening === 'number' ? legacyOpening : wallet.balance;
-  const balance = transactions.reduce((total, transaction) => {
-    if (asOfDate && transaction.date > asOfDate) return total;
-    return total + transactionDeltaForWallet(transaction, wallet.id);
-  }, opening);
-  return balance;
+function combineDeltas(deltas: readonly WalletDelta[]): WalletDelta[] {
+  const totals = new Map<string, number>();
+  for (const item of deltas) {
+    totals.set(item.walletId, (totals.get(item.walletId) ?? 0) + item.delta);
+  }
+  return [...totals.entries()]
+    .filter(([, delta]) => delta !== 0)
+    .map(([walletId, delta]) => ({ walletId, delta }));
 }
 
-export function totalBalance(wallets: readonly Wallet[], transactions: readonly Transaction[], asOfDate?: string): number {
-  return wallets.reduce((total, wallet) => total + walletBalance(wallet, transactions, asOfDate), 0);
+function invertDeltas(deltas: readonly WalletDelta[]): WalletDelta[] {
+  return deltas.map((item) => ({ walletId: item.walletId, delta: -item.delta }));
+}
+
+export function transactionDeltas(transaction: Transaction): WalletDelta[] {
+  if (transaction.deletedAt != null) return [];
+  return rawTransactionDeltas(transaction);
+}
+
+export function walletDelta(transaction: Transaction, walletId: string): number {
+  return transactionDeltas(transaction)
+    .filter((item) => item.walletId === walletId)
+    .reduce((total, item) => total + item.delta, 0);
+}
+
+export function editDeltas(previous: Transaction, next: Transaction): WalletDelta[] {
+  return combineDeltas([
+    ...(previous.deletedAt == null ? invertDeltas(rawTransactionDeltas(previous)) : []),
+    ...(next.deletedAt == null ? rawTransactionDeltas(next) : []),
+  ]);
+}
+
+export function deleteDeltas(transaction: Transaction): WalletDelta[] {
+  if (transaction.deletedAt != null) return [];
+  return invertDeltas(rawTransactionDeltas(transaction));
+}
+
+export function restoreDeltas(transaction: Transaction): WalletDelta[] {
+  if (transaction.deletedAt == null) return [];
+  return rawTransactionDeltas(transaction);
+}
+
+export function recomputeBalance(wallet: Wallet, transactions: readonly Transaction[]): number {
+  return transactions.reduce((total, transaction) => total + walletDelta(transaction, wallet.id), 0);
+}
+
+export function availableBalance(wallets: readonly Wallet[]): number {
+  return wallets.reduce((total, wallet) => {
+    if (wallet.type === 'savings') return total;
+    if (wallet.deletedAt != null || wallet.archived) return total;
+    return total + wallet.balance;
+  }, 0);
+}
+
+export function savedBalance(wallets: readonly Wallet[]): number {
+  return wallets.reduce((total, wallet) => {
+    if (wallet.type !== 'savings' || wallet.deletedAt != null) return total;
+    return total + wallet.balance;
+  }, 0);
+}
+
+export function goalCollected(goal: Goal, wallets: readonly Wallet[]): number {
+  return wallets.reduce((total, wallet) => {
+    if (wallet.type !== 'savings' || wallet.deletedAt != null || wallet.goalId !== goal.id) return total;
+    return total + wallet.balance;
+  }, 0);
 }
 
 export function summarizePeriod(transactions: readonly Transaction[], startDate: string, endDate: string): PeriodSummary {
@@ -55,6 +121,7 @@ export function summarizePeriod(transactions: readonly Transaction[], startDate:
   let transferOut = 0;
 
   for (const transaction of transactions) {
+    if (transaction.deletedAt != null) continue;
     if (transaction.date < startDate || transaction.date > endDate) continue;
     if (transaction.type === 'income') income += transaction.amount;
     if (transaction.type === 'expense') expense += transaction.amount;
@@ -105,6 +172,7 @@ export function averageDailyExpense(transactions: readonly Transaction[], today:
 
 export function remainingBudget(budget: Budget, transactions: readonly Transaction[], startDate: string, endDate: string): number {
   const spent = transactions.reduce((total, transaction) => {
+    if (transaction.deletedAt != null) return total;
     if (transaction.type !== 'expense') return total;
     if (transaction.categoryId !== budget.categoryId) return total;
     if (transaction.date < startDate || transaction.date > endDate) return total;
@@ -113,7 +181,7 @@ export function remainingBudget(budget: Budget, transactions: readonly Transacti
   return Math.max(0, budget.monthlyLimit - spent);
 }
 
-export function safeSpendableAmount(
+export function safeSpendable(
   balance: number,
   budgets: readonly Budget[],
   transactions: readonly Transaction[],
@@ -123,3 +191,5 @@ export function safeSpendableAmount(
   const committed = budgets.reduce((total, budget) => total + remainingBudget(budget, transactions, startDate, endDate), 0);
   return Math.max(0, balance - committed);
 }
+
+export const safeSpendableAmount = safeSpendable;

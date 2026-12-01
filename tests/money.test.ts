@@ -1,92 +1,308 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { Budget, Transaction, Wallet } from '../src/data/v2/models.ts';
+import type { Budget, Goal, Transaction, Wallet } from '../src/data/v2/models.ts';
 import {
   averageDailyExpense,
+  availableBalance,
+  deleteDeltas,
+  editDeltas,
   elapsedDaysInMonth,
   formatIDR,
+  goalCollected,
   isNonNegativeInteger,
   isPositiveInteger,
   monthBounds,
   projectedMonthlyExpense,
+  recomputeBalance,
   remainingBudget,
-  safeSpendableAmount,
+  restoreDeltas,
+  safeSpendable,
+  savedBalance,
   summarizePeriod,
-  totalBalance,
-  transactionDeltaForWallet,
-  walletBalance,
+  transactionDeltas,
+  walletDelta,
+  type WalletDelta,
 } from '../src/data/v2/money.ts';
 
-const walletCash: Wallet = {
-  id: 'wallet_cash',
-  userId: 'user_a',
-  name: 'Tunai',
-  type: 'cash',
-  openingBalance: 100000,
-  currency: 'IDR',
-  color: '#000000',
-  icon: 'wallet',
-  archived: false,
-  sortOrder: 0,
-  createdAt: '2026-11-01T00:00:00.000Z',
-  updatedAt: '2026-11-01T00:00:00.000Z',
-};
+const CREATED = '2026-11-01T00:00:00.000Z';
 
-const walletBank: Wallet = {
-  ...walletCash,
-  id: 'wallet_bank',
-  name: 'Bank',
-  type: 'bank',
-  openingBalance: 500000,
-  sortOrder: 1,
-};
-
-function transaction(overrides: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'amount' | 'date'>): Transaction {
+function wallet(overrides: Partial<Wallet> & Pick<Wallet, 'id' | 'type'>): Wallet {
   return {
-    userId: 'user_a',
-    walletId: walletCash.id,
+    name: 'Dompet uji',
+    type: 'cash',
+    balance: 0,
+    currency: 'IDR',
+    color: '#000000',
+    icon: 'wallet',
+    archived: false,
+    sortOrder: 0,
+    goalId: null,
+    deletedAt: null,
+    version: 1,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+    ...overrides,
+  };
+}
+
+function transaction(overrides: Partial<Transaction> & Pick<Transaction, 'id' | 'type' | 'amount' | 'walletId' | 'date'>): Transaction {
+  return {
     toWalletId: null,
     categoryId: 'cat_food',
     note: null,
     source: 'manual',
     description: 'Transaksi uji',
-    payment: 'QRIS',
-    legacyId: null,
-    createdAt: '2026-11-01T00:00:00.000Z',
-    updatedAt: '2026-11-01T00:00:00.000Z',
+    payment: null,
+    deletedAt: null,
+    version: 1,
+    createdAt: CREATED,
+    updatedAt: CREATED,
     ...overrides,
   };
 }
 
-test('saldo dompet menghitung pemasukan, pengeluaran, dan transfer', () => {
-  const rows: Transaction[] = [
-    transaction({ id: 't1', type: 'income', amount: 200000, date: '2026-11-02' }),
-    transaction({ id: 't2', type: 'expense', amount: 50000, date: '2026-11-03' }),
-    transaction({ id: 't3', type: 'transfer', amount: 75000, date: '2026-11-04', categoryId: null, toWalletId: walletBank.id }),
-    transaction({ id: 't4', type: 'transfer', amount: 25000, date: '2026-11-05', categoryId: null, walletId: walletBank.id, toWalletId: walletCash.id }),
-  ];
+function goal(overrides: Partial<Goal> & Pick<Goal, 'id'>): Goal {
+  return {
+    title: 'Target uji',
+    targetAmount: 1000000,
+    deadline: null,
+    status: 'active',
+    deletedAt: null,
+    version: 1,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+    ...overrides,
+  };
+}
 
-  assert.equal(walletBalance(walletCash, rows), 100000 + 200000 - 50000 - 75000 + 25000);
-  assert.equal(walletBalance(walletBank, rows), 500000 + 75000 - 25000);
-  assert.equal(totalBalance([walletCash, walletBank], rows), 750000);
+function budget(overrides: Partial<Budget> = {}): Budget {
+  return {
+    id: 'budget_food',
+    categoryId: 'cat_food',
+    monthlyLimit: 300000,
+    deletedAt: null,
+    version: 1,
+    createdAt: CREATED,
+    updatedAt: CREATED,
+    ...overrides,
+  };
+}
+
+function deltaMap(deltas: readonly WalletDelta[]): Record<string, number> {
+  return Object.fromEntries(deltas.map((item) => [item.walletId, item.delta]));
+}
+
+function applyDeltas(balances: Map<string, number>, deltas: readonly WalletDelta[]): void {
+  for (const item of deltas) {
+    balances.set(item.walletId, (balances.get(item.walletId) ?? 0) + item.delta);
+  }
+}
+
+const walletCash = wallet({ id: 'wallet_cash', type: 'cash' });
+const walletBank = wallet({ id: 'wallet_bank', type: 'bank', sortOrder: 1 });
+const walletSavings = wallet({ id: 'wallet_savings', type: 'savings', goalId: 'goal_a', sortOrder: 2 });
+
+test('walletDelta menghitung pemasukan, pengeluaran, transfer, dan dompet tak terkait', () => {
+  const income = transaction({ id: 't_income', type: 'income', amount: 200000, walletId: walletCash.id, date: '2026-11-02' });
+  const expense = transaction({ id: 't_expense', type: 'expense', amount: 50000, walletId: walletCash.id, date: '2026-11-03' });
+  const transfer = transaction({
+    id: 't_transfer',
+    type: 'transfer',
+    amount: 75000,
+    walletId: walletCash.id,
+    toWalletId: walletBank.id,
+    categoryId: null,
+    date: '2026-11-04',
+  });
+
+  assert.equal(walletDelta(income, walletCash.id), 200000);
+  assert.equal(walletDelta(income, walletBank.id), 0);
+  assert.equal(walletDelta(expense, walletCash.id), -50000);
+  assert.equal(walletDelta(transfer, walletCash.id), -75000);
+  assert.equal(walletDelta(transfer, walletBank.id), 75000);
 });
 
-test('saldo tersedia mengabaikan transaksi masa depan', () => {
-  const rows: Transaction[] = [
-    transaction({ id: 't1', type: 'expense', amount: 10000, date: '2026-11-10' }),
-    transaction({ id: 't2', type: 'expense', amount: 99000, date: '2026-11-20' }),
-  ];
+test('transaksi terhapus tidak memberi delta', () => {
+  const deleted = transaction({
+    id: 't_deleted',
+    type: 'expense',
+    amount: 90000,
+    walletId: walletCash.id,
+    date: '2026-11-05',
+    deletedAt: '2026-11-06T00:00:00.000Z',
+    version: 2,
+  });
 
-  assert.equal(walletBalance(walletCash, rows, '2026-11-15'), 90000);
-  assert.equal(totalBalance([walletCash], rows, '2026-11-15'), 90000);
+  assert.equal(walletDelta(deleted, walletCash.id), 0);
+  assert.deepEqual(transactionDeltas(deleted), []);
 });
 
-test('transfer tidak dihitung sebagai pemasukan atau pengeluaran', () => {
-  const rows: Transaction[] = [
-    transaction({ id: 't1', type: 'income', amount: 100000, date: '2026-11-02' }),
-    transaction({ id: 't2', type: 'expense', amount: 40000, date: '2026-11-03' }),
-    transaction({ id: 't3', type: 'transfer', amount: 30000, date: '2026-11-04', categoryId: null, toWalletId: walletBank.id }),
+test('transfer ke dan dari savings memakai delta dompet yang sama', () => {
+  const deposit = transaction({
+    id: 't_deposit',
+    type: 'transfer',
+    amount: 300000,
+    walletId: walletBank.id,
+    toWalletId: walletSavings.id,
+    categoryId: null,
+    date: '2026-11-06',
+  });
+  const withdrawal = transaction({
+    id: 't_withdraw',
+    type: 'transfer',
+    amount: 100000,
+    walletId: walletSavings.id,
+    toWalletId: walletBank.id,
+    categoryId: null,
+    date: '2026-11-07',
+  });
+
+  assert.equal(walletDelta(deposit, walletSavings.id), 300000);
+  assert.equal(walletDelta(deposit, walletBank.id), -300000);
+  assert.equal(walletDelta(withdrawal, walletSavings.id), -100000);
+  assert.equal(walletDelta(withdrawal, walletBank.id), 100000);
+});
+
+test('recomputeBalance menghitung semua transaksi aktif, termasuk tanggal masa depan, dari nol', () => {
+  const transactions = [
+    transaction({ id: 't_past', type: 'income', amount: 100000, walletId: walletCash.id, date: '2026-10-01' }),
+    transaction({ id: 't_future', type: 'expense', amount: 40000, walletId: walletCash.id, date: '2026-12-31' }),
+    transaction({
+      id: 't_deleted',
+      type: 'expense',
+      amount: 500000,
+      walletId: walletCash.id,
+      date: '2026-11-15',
+      deletedAt: '2026-11-16T00:00:00.000Z',
+      version: 2,
+    }),
+  ];
+
+  assert.equal(recomputeBalance({ ...walletCash, balance: 999999 }, transactions), 60000);
+});
+
+test('editDeltas membalik delta lama dan menerapkan delta baru', () => {
+  const oldExpense = transaction({ id: 't_edit', type: 'expense', amount: 100000, walletId: walletCash.id, date: '2026-11-08' });
+  const newExpense = { ...oldExpense, amount: 150000, walletId: walletBank.id, version: 2 };
+
+  assert.deepEqual(deltaMap(editDeltas(oldExpense, newExpense)), {
+    [walletCash.id]: 100000,
+    [walletBank.id]: -150000,
+  });
+
+  const newIncome = { ...oldExpense, type: 'income' as const, amount: 100000, version: 3 };
+  assert.deepEqual(deltaMap(editDeltas(oldExpense, newIncome)), {
+    [walletCash.id]: 200000,
+  });
+
+  const oldTransfer = transaction({
+    id: 't_transfer_edit',
+    type: 'transfer',
+    amount: 100000,
+    walletId: walletCash.id,
+    toWalletId: walletBank.id,
+    categoryId: null,
+    date: '2026-11-09',
+  });
+  const newTransfer = {
+    ...oldTransfer,
+    amount: 80000,
+    toWalletId: walletSavings.id,
+    version: 2,
+  };
+  assert.deepEqual(deltaMap(editDeltas(oldTransfer, newTransfer)), {
+    [walletCash.id]: 20000,
+    [walletBank.id]: -100000,
+    [walletSavings.id]: 80000,
+  });
+});
+
+test('deleteDeltas membalik dan restoreDeltas menerapkan lagi', () => {
+  const active = transaction({
+    id: 't_lifecycle',
+    type: 'transfer',
+    amount: 100000,
+    walletId: walletCash.id,
+    toWalletId: walletBank.id,
+    categoryId: null,
+    date: '2026-11-10',
+  });
+  const balances = new Map<string, number>([
+    [walletCash.id, 0],
+    [walletBank.id, 0],
+  ]);
+  applyDeltas(balances, transactionDeltas(active));
+  assert.deepEqual(Object.fromEntries(balances), { [walletCash.id]: -100000, [walletBank.id]: 100000 });
+
+  applyDeltas(balances, deleteDeltas(active));
+  assert.deepEqual(Object.fromEntries(balances), { [walletCash.id]: 0, [walletBank.id]: 0 });
+
+  const deleted = { ...active, deletedAt: '2026-11-11T00:00:00.000Z', version: 2 };
+  const restored = { ...deleted, deletedAt: null, version: 3 };
+  assert.deepEqual(deleteDeltas(deleted), []);
+  assert.deepEqual(restoreDeltas(restored), []);
+  applyDeltas(balances, restoreDeltas(deleted));
+  assert.deepEqual(Object.fromEntries(balances), { [walletCash.id]: -100000, [walletBank.id]: 100000 });
+});
+
+test('availableBalance mengecualikan savings, terhapus, dan arsip', () => {
+  const wallets = [
+    walletCash,
+    walletBank,
+    walletSavings,
+    wallet({ id: 'wallet_archived', type: 'ewallet', balance: 200000, archived: true }),
+    wallet({ id: 'wallet_deleted', type: 'cash', balance: 300000, deletedAt: '2026-11-01T00:00:00.000Z' }),
+    wallet({ id: 'wallet_savings_deleted', type: 'savings', goalId: 'goal_a', balance: 400000, deletedAt: '2026-11-01T00:00:00.000Z' }),
+  ].map((item) =>
+    item.id === walletCash.id
+      ? { ...item, balance: 100000 }
+      : item.id === walletBank.id
+        ? { ...item, balance: 50000 }
+        : item.id === walletSavings.id
+          ? { ...item, balance: 700000 }
+          : item,
+  );
+
+  assert.equal(availableBalance(wallets), 150000);
+  assert.equal(savedBalance(wallets), 700000);
+});
+
+test('goalCollected menjumlahkan dompet savings yang cocok dan aktif', () => {
+  const target = goal({ id: 'goal_a' });
+  const wallets = [
+    wallet({ id: 'savings_a1', type: 'savings', goalId: 'goal_a', balance: 500000 }),
+    wallet({ id: 'savings_a2', type: 'savings', goalId: 'goal_a', balance: 250000 }),
+    wallet({ id: 'savings_b', type: 'savings', goalId: 'goal_b', balance: 900000 }),
+    wallet({ id: 'savings_deleted', type: 'savings', goalId: 'goal_a', balance: 300000, deletedAt: '2026-11-01T00:00:00.000Z' }),
+    wallet({ id: 'cash_goal', type: 'cash', goalId: 'goal_a', balance: 999000 }),
+  ];
+
+  assert.equal(goalCollected(target, wallets), 750000);
+});
+
+test('transfer tidak dihitung sebagai pemasukan atau pengeluaran dan transaksi terhapus diabaikan', () => {
+  const rows = [
+    transaction({ id: 't1', type: 'income', amount: 100000, walletId: walletCash.id, date: '2026-11-02' }),
+    transaction({ id: 't2', type: 'expense', amount: 40000, walletId: walletCash.id, date: '2026-11-03' }),
+    transaction({
+      id: 't3',
+      type: 'expense',
+      amount: 900000,
+      walletId: walletCash.id,
+      date: '2026-11-04',
+      deletedAt: '2026-11-05T00:00:00.000Z',
+      version: 2,
+    }),
+    transaction({
+      id: 't4',
+      type: 'transfer',
+      amount: 30000,
+      walletId: walletCash.id,
+      toWalletId: walletBank.id,
+      categoryId: null,
+      date: '2026-11-06',
+    }),
   ];
 
   const summary = summarizePeriod(rows, '2026-11-01', '2026-11-30');
@@ -98,9 +314,9 @@ test('transfer tidak dihitung sebagai pemasukan atau pengeluaran', () => {
 });
 
 test('proyeksi bulanan memakai hari berjalan, bukan total hari', () => {
-  const rows: Transaction[] = [
-    transaction({ id: 't1', type: 'expense', amount: 100000, date: '2026-11-01' }),
-    transaction({ id: 't2', type: 'expense', amount: 100000, date: '2026-11-10' }),
+  const rows = [
+    transaction({ id: 't1', type: 'expense', amount: 100000, walletId: walletCash.id, date: '2026-11-01' }),
+    transaction({ id: 't2', type: 'expense', amount: 100000, walletId: walletCash.id, date: '2026-11-10' }),
   ];
 
   assert.equal(elapsedDaysInMonth('2026-11-14'), 14);
@@ -109,22 +325,22 @@ test('proyeksi bulanan memakai hari berjalan, bukan total hari', () => {
   assert.equal(projectedMonthlyExpense(rows, '2026-11-14'), Math.round((200000 / 14) * 30));
 });
 
-test('sisa anggaran dan dana aman tidak negatif', () => {
-  const budget: Budget = {
-    id: 'budget_food',
-    userId: 'user_a',
-    categoryId: 'cat_food',
-    monthlyLimit: 300000,
-    createdAt: '2026-11-01T00:00:00.000Z',
-    updatedAt: '2026-11-01T00:00:00.000Z',
-  };
-  const rows: Transaction[] = [
-    transaction({ id: 't1', type: 'expense', amount: 100000, date: '2026-11-03' }),
-    transaction({ id: 't2', type: 'expense', amount: 500000, date: '2026-11-04' }),
+test('sisa anggaran dan dana aman mengabaikan transaksi terhapus', () => {
+  const rows = [
+    transaction({ id: 't1', type: 'expense', amount: 100000, walletId: walletCash.id, date: '2026-11-03' }),
+    transaction({
+      id: 't2',
+      type: 'expense',
+      amount: 500000,
+      walletId: walletCash.id,
+      date: '2026-11-04',
+      deletedAt: '2026-11-05T00:00:00.000Z',
+      version: 2,
+    }),
   ];
 
-  assert.equal(remainingBudget(budget, rows, '2026-11-01', '2026-11-30'), 0);
-  assert.equal(safeSpendableAmount(900000, [budget], rows, '2026-11-01', '2026-11-30'), 900000);
+  assert.equal(remainingBudget(budget(), rows, '2026-11-01', '2026-11-30'), 200000);
+  assert.equal(safeSpendable(900000, [budget()], rows, '2026-11-01', '2026-11-30'), 700000);
 });
 
 test('validasi uang dan format rupiah', () => {
@@ -136,8 +352,141 @@ test('validasi uang dan format rupiah', () => {
   assert.match(formatIDR(25000), /25\.000/);
 });
 
-test('delta dompet mengabaikan dompet yang tidak terkait', () => {
-  const row = transaction({ id: 't1', type: 'expense', amount: 10000, date: '2026-11-02' });
-  assert.equal(transactionDeltaForWallet(row, walletCash.id), -10000);
-  assert.equal(transactionDeltaForWallet(row, walletBank.id), 0);
+function mulberry32(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state |= 0;
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('200 operasi acak deterministik (seed 20261201) menjaga saldo bertahap = recomputeBalance', () => {
+  const SEED = 20261201;
+  const OPERATIONS = 200;
+  const random = mulberry32(SEED);
+  const wallets = [walletCash, walletBank, walletSavings];
+  const walletById = new Map(wallets.map((item) => [item.id, item]));
+  const balances = new Map(wallets.map((item) => [item.id, 0]));
+  const transactions: Transaction[] = [];
+
+  const amount = (): number => 1000 * (1 + Math.floor(random() * 100));
+  const dateFor = (index: number): string => new Date(Date.UTC(2026, 10, 1 + (index % 28))).toISOString().slice(0, 10);
+  const pickWallet = (): Wallet => wallets[Math.floor(random() * wallets.length)];
+  const pickSource = (): Wallet => (random() < 0.5 ? wallets[0] : wallets[1]);
+
+  function makeRandom(index: number, forcedTransfer = false): Transaction {
+    const type = forcedTransfer ? 'transfer' : (['income', 'expense', 'transfer'] as const)[Math.floor(random() * 3)];
+    const walletId = pickWallet().id;
+    if (type === 'transfer') {
+      let target = pickWallet();
+      while (target.id === walletId) target = pickWallet();
+      return transaction({
+        id: `tx_${index}`,
+        type,
+        amount: amount(),
+        walletId,
+        toWalletId: target.id,
+        categoryId: null,
+        date: dateFor(index),
+      });
+    }
+    return transaction({
+      id: `tx_${index}`,
+      type,
+      amount: amount(),
+      walletId,
+      toWalletId: null,
+      categoryId: 'cat_food',
+      date: dateFor(index),
+    });
+  }
+
+  function makeSavingsDeposit(index: number): Transaction {
+    return transaction({
+      id: `tx_${index}`,
+      type: 'transfer',
+      amount: amount(),
+      walletId: pickSource().id,
+      toWalletId: walletSavings.id,
+      categoryId: null,
+      date: dateFor(index),
+    });
+  }
+
+  for (let index = 0; index < OPERATIONS; index += 1) {
+    const operation = Math.floor(random() * 6);
+    let label = 'create';
+
+    if (operation === 0) {
+      const next = makeRandom(index);
+      transactions.push(next);
+      applyDeltas(balances, transactionDeltas(next));
+    } else if (operation === 1) {
+      const active = transactions.map((item, position) => ({ item, position })).filter(({ item }) => item.deletedAt == null);
+      if (active.length === 0) {
+        const next = makeRandom(index);
+        transactions.push(next);
+        applyDeltas(balances, transactionDeltas(next));
+      } else {
+        label = 'edit';
+        const { item: previous, position } = active[Math.floor(random() * active.length)];
+        const type = (['income', 'expense', 'transfer'] as const)[Math.floor(random() * 3)];
+        const walletId = pickWallet().id;
+        const next =
+          type === 'transfer'
+            ? (() => {
+                let target = pickWallet();
+                while (target.id === walletId) target = pickWallet();
+                return { ...previous, type, amount: amount(), walletId, toWalletId: target.id, categoryId: null, version: previous.version + 1 };
+              })()
+            : { ...previous, type, amount: amount(), walletId, toWalletId: null, categoryId: 'cat_food', version: previous.version + 1 };
+        applyDeltas(balances, editDeltas(previous, next));
+        transactions[position] = next;
+      }
+    } else if (operation === 2) {
+      const active = transactions.map((item, position) => ({ item, position })).filter(({ item }) => item.deletedAt == null);
+      if (active.length === 0) {
+        const next = makeRandom(index);
+        transactions.push(next);
+        applyDeltas(balances, transactionDeltas(next));
+      } else {
+        label = 'delete';
+        const { item: previous, position } = active[Math.floor(random() * active.length)];
+        applyDeltas(balances, deleteDeltas(previous));
+        transactions[position] = { ...previous, deletedAt: dateFor(index), version: previous.version + 1 };
+      }
+    } else if (operation === 3) {
+      const deleted = transactions.map((item, position) => ({ item, position })).filter(({ item }) => item.deletedAt != null);
+      if (deleted.length === 0) {
+        const next = makeRandom(index);
+        transactions.push(next);
+        applyDeltas(balances, transactionDeltas(next));
+      } else {
+        label = 'restore';
+        const { item: previous, position } = deleted[Math.floor(random() * deleted.length)];
+        applyDeltas(balances, restoreDeltas(previous));
+        transactions[position] = { ...previous, deletedAt: null, version: previous.version + 1 };
+      }
+    } else if (operation === 4) {
+      label = 'transfer';
+      const next = makeRandom(index, true);
+      transactions.push(next);
+      applyDeltas(balances, transactionDeltas(next));
+    } else {
+      label = 'setoran savings';
+      const next = makeSavingsDeposit(index);
+      transactions.push(next);
+      applyDeltas(balances, transactionDeltas(next));
+    }
+
+    for (const item of wallets) {
+      const expected = recomputeBalance(walletById.get(item.id)!, transactions);
+      assert.equal(balances.get(item.id), expected, `op ${index} (${label}) wallet ${item.id}`);
+    }
+  }
+
+  console.log(`random seed=${SEED} operations=${OPERATIONS} wallets=${wallets.length}`);
 });
