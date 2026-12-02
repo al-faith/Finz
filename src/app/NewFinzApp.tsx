@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createFinanceRepository } from '../data/create-repository';
-import type { CreateWalletInput, FinanceRepository } from '../data/repository';
+import type { CreateTransactionInput, CreateWalletInput, FinanceRepository } from '../data/repository';
 import { AddWalletSheet } from '../components/AddWalletSheet';
 import { CatatSheet } from '../components/CatatSheet';
 import { DesktopSidebar } from '../components/DesktopSidebar';
@@ -109,6 +109,35 @@ export default function NewFinzApp() {
     });
   }
 
+  function saveTransaction(input: CreateTransactionInput) {
+    const actions = repository?.actions;
+    setCatatOpen(false);
+    if (!actions) return;
+    const write = actions.createTransaction(input);
+    notify('Tersimpan', 'Urungkan', () => {
+      void write
+        .then((id) => actions.softDeleteTransaction(id))
+        .catch(() => notify('Transaksi belum bisa diurungkan. Coba lagi.'));
+    });
+    void write.catch(() => {
+      notify('Transaksi belum bisa disimpan. Coba lagi.');
+    });
+  }
+
+  function deleteTransaction(id: string) {
+    const actions = repository?.actions;
+    if (!actions) return;
+    const deletion = actions.softDeleteTransaction(id);
+    notify('Dihapus', 'Urungkan', () => {
+      void deletion
+        .then(() => actions.restoreTransaction(id))
+        .catch(() => notify('Transaksi belum bisa dipulihkan. Coba lagi.'));
+    });
+    void deletion.catch(() => {
+      notify('Transaksi belum bisa dihapus. Coba lagi.');
+    });
+  }
+
   function saveName(name: string) {
     setNamePromptOpen(false);
     window.localStorage.setItem(NAME_PROMPT_KEY, '1');
@@ -192,6 +221,7 @@ export default function NewFinzApp() {
               data={data}
               onCatat={() => setCatatOpen(true)}
               onSettings={openSettings}
+              onDeleteTransaction={repository?.actions ? deleteTransaction : undefined}
             />
           )}
           {route === 'sen' && (
@@ -247,6 +277,8 @@ export default function NewFinzApp() {
             setCatatOpen(false);
             navigate('sen');
           }}
+          onAddWallet={() => setWalletOpen(true)}
+          onSave={repository?.actions ? saveTransaction : undefined}
         />
       )}
     </div>

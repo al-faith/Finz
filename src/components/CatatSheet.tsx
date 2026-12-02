@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Category, TransactionKind, Wallet } from '../data/repository';
+import type { Category, CreateTransactionInput, TransactionKind, Wallet } from '../data/repository';
 import { formatDateShort } from '../design/format';
+import { validateTransactionInput } from '../domain/write-validation';
 import { Icon } from './Icon';
 
 const TYPE_OPTIONS: Array<{ id: TransactionKind; label: string }> = [
@@ -21,12 +22,16 @@ export function CatatSheet({
   today,
   onClose,
   onOpenSen,
+  onAddWallet,
+  onSave,
 }: {
   categories: Category[];
   wallets: Wallet[];
   today: string;
   onClose: () => void;
   onOpenSen: () => void;
+  onAddWallet: () => void;
+  onSave?: (input: CreateTransactionInput) => void;
 }) {
   const [type, setType] = useState<TransactionKind>('expense');
   const [amount, setAmount] = useState('');
@@ -39,6 +44,43 @@ export function CatatSheet({
   const [notice, setNotice] = useState('');
   const visibleCategories = type === 'transfer' ? [] : categories.filter((item) => item.type === type);
   const targetWallets = wallets.filter((item) => item.id !== fromWalletId);
+
+  if (wallets.length === 0) {
+    return (
+      <div className="fz-sheet-layer" role="presentation">
+        <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form" onClick={onClose} />
+        <section className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <header className="fz-sheet-head">
+            <div>
+              <p className="fz-eyebrow">Catat manual</p>
+              <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
+            </div>
+            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
+              <Icon name="close" size={20} />
+            </button>
+          </header>
+          <div className="fz-sheet-body fz-catat-empty">
+            <span className="fz-note-icon"><Icon name="wallet" size={20} /></span>
+            <strong>Belum ada dompet</strong>
+            <p>Tambahkan dompet dulu supaya transaksi punya tempat saldo.</p>
+          </div>
+          <footer className="fz-sheet-footer">
+            <button
+              className="fz-primary-button"
+              type="button"
+              onClick={() => {
+                onClose();
+                onAddWallet();
+              }}
+            >
+              Tambah dompet dulu
+            </button>
+          </footer>
+        </section>
+      </div>
+    );
+  }
 
   function pressKey(key: string) {
     setNotice('');
@@ -73,7 +115,34 @@ export function CatatSheet({
           id="fz-catat-form"
           onSubmit={(event) => {
             event.preventDefault();
-            setNotice('Mode demo: transaksi belum tersimpan.');
+            if (!onSave) {
+              setNotice('Mode demo: transaksi belum tersimpan.');
+              return;
+            }
+            const draft = {
+              type,
+              amount: Number(amount || '0'),
+              walletId: type === 'transfer' ? fromWalletId : walletId,
+              toWalletId: type === 'transfer' ? toWalletId : '',
+              categoryId: type === 'transfer' ? '' : categoryId,
+              wallets,
+              categories,
+            };
+            const error = validateTransactionInput(draft);
+            if (error) {
+              setNotice(error);
+              return;
+            }
+            const category = categories.find((item) => item.id === categoryId);
+            onSave({
+              type,
+              amount: draft.amount,
+              walletId: draft.walletId,
+              toWalletId: type === 'transfer' ? toWalletId : undefined,
+              categoryId: type === 'transfer' ? undefined : categoryId,
+              description: note.trim() || (type === 'transfer' ? 'Transfer' : category?.name ?? 'Transaksi'),
+              date: date || today,
+            });
           }}
         >
           <div className="fz-segmented" role="group" aria-label="Jenis transaksi">
@@ -183,7 +252,7 @@ export function CatatSheet({
           <button className="fz-sen-shortcut" type="button" onClick={onOpenSen}>
             <Icon name="chat" size={16} /> Catat pakai Sen
           </button>
-          <p className="fz-form-note">Mode demo: transaksi belum tersimpan.</p>
+          {!onSave && <p className="fz-form-note">Mode demo: transaksi belum tersimpan.</p>}
         </footer>
       </section>
     </div>

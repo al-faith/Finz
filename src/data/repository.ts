@@ -75,7 +75,7 @@ export interface CreateTransactionInput {
 
 export interface FinanceActions {
   createWallet(input: CreateWalletInput): Promise<void>;
-  createTransaction(input: CreateTransactionInput): Promise<void>;
+  createTransaction(input: CreateTransactionInput): Promise<string>;
   softDeleteTransaction(id: string): Promise<void>;
   restoreTransaction(id: string): Promise<void>;
   setDisplayName(name: string): Promise<void>;

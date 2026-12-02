@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import type { FinanceSnapshot } from '../data/repository';
+import type { FinanceSnapshot, Transaction } from '../data/repository';
 import { formatMoney, getInitials } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
+import { TransactionDetailSheet } from '../components/TransactionDetailSheet';
 import { Icon } from '../components/Icon';
 
 type Filter = 'all' | 'income' | 'expense';
@@ -17,17 +18,26 @@ export function TransactionsScreen({
   data,
   onCatat,
   onSettings,
+  onDeleteTransaction,
 }: {
   data: FinanceSnapshot;
   onCatat: () => void;
   onSettings: () => void;
+  onDeleteTransaction?: (id: string) => void;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
+  const [selected, setSelected] = useState<Transaction | null>(null);
   const month = data.today.slice(0, 7);
   const monthTransactions = data.transactions.filter((item) => item.date.startsWith(month));
-  const income = monthTransactions.filter((item) => item.type === 'income').reduce((total, item) => total + item.amount, 0);
-  const expense = monthTransactions.filter((item) => item.type === 'expense').reduce((total, item) => total + item.amount, 0);
-  const filtered = filter === 'all' ? data.transactions : data.transactions.filter((item) => item.type === filter);
+  const income = monthTransactions
+    .filter((item) => item.type === 'income' && !item.isOpeningBalance)
+    .reduce((total, item) => total + item.amount, 0);
+  const expense = monthTransactions
+    .filter((item) => item.type === 'expense' && !item.isOpeningBalance)
+    .reduce((total, item) => total + item.amount, 0);
+  const filtered = filter === 'all'
+    ? data.transactions
+    : data.transactions.filter((item) => item.type === filter && !(filter === 'income' && item.isOpeningBalance));
 
   return (
     <div className="fz-screen">
@@ -84,11 +94,26 @@ export function TransactionsScreen({
                 transaction={transaction}
                 category={data.categories.find((item) => item.id === transaction.categoryId)}
                 wallet={data.wallets.find((item) => item.id === transaction.walletId)}
+                onSelect={() => setSelected(transaction)}
               />
             ))}
           </div>
         )}
       </section>
+
+      {selected && (
+        <TransactionDetailSheet
+          transaction={selected}
+          category={data.categories.find((item) => item.id === selected.categoryId)}
+          wallet={data.wallets.find((item) => item.id === selected.walletId)}
+          canDelete={Boolean(onDeleteTransaction) && !selected.isOpeningBalance}
+          onClose={() => setSelected(null)}
+          onDelete={() => {
+            onDeleteTransaction?.(selected.id);
+            setSelected(null);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1740,3 +1740,103 @@
     animation: none;
   }
 }
+
+.fz-tx-row-button {
+  width: 100%;
+  border: 0;
+  border-bottom: var(--dp-border-width) solid var(--dp-color-line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.fz-tx-row-button:hover {
+  background: var(--dp-color-paper);
+}
+
+.fz-tx-icon-opening {
+  background: var(--dp-color-kunyit-soft);
+  color: var(--dp-color-icon-ink);
+}
+
+.fz-tx-amount-opening {
+  color: var(--dp-color-ink);
+}
+
+.fz-detail-sheet {
+  max-width: 28rem;
+}
+
+.fz-detail-amount {
+  margin: var(--dp-space-2) 0 var(--dp-space-4);
+  font-family: var(--dp-font-display);
+  font-size: var(--dp-text-4xl);
+  font-variant-numeric: var(--dp-font-numeric-variant);
+  letter-spacing: var(--dp-tracking-tight);
+  line-height: var(--dp-leading-tight);
+}
+
+.fz-detail-amount-neutral {
+  color: var(--dp-color-ink);
+}
+
+.fz-detail-list {
+  display: grid;
+  gap: var(--dp-space-2);
+  margin: 0;
+}
+
+.fz-detail-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--dp-space-3);
+  padding-bottom: var(--dp-space-2);
+  border-bottom: var(--dp-border-width) solid var(--dp-color-line);
+}
+
+.fz-detail-list dt {
+  color: var(--dp-color-muted);
+  font-size: var(--dp-text-xs);
+}
+
+.fz-detail-list dd {
+  margin: 0;
+  font-size: var(--dp-text-sm);
+  font-weight: var(--dp-weight-semibold);
+  text-align: right;
+}
+
+.fz-danger-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dp-space-2);
+  width: 100%;
+  min-height: var(--dp-touch-target);
+  border: var(--dp-border-width) solid var(--dp-color-bata);
+  border-radius: var(--dp-radius-sm);
+  background: var(--dp-color-bata-soft);
+  color: var(--dp-color-bata);
+  font-size: var(--dp-text-sm);
+  font-weight: var(--dp-weight-bold);
+}
+
+.fz-catat-empty {
+  display: grid;
+  place-items: center;
+  gap: var(--dp-space-2);
+  padding: var(--dp-space-8) var(--dp-space-4);
+  text-align: center;
+}
+
+.fz-catat-empty strong {
+  font-size: var(--dp-text-base);
+}
+
+.fz-catat-empty p {
+  max-width: 22rem;
+  color: var(--dp-color-muted);
+  font-size: var(--dp-text-sm);
+}

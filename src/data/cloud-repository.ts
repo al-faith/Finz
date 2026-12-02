@@ -180,7 +180,7 @@ export class CloudRepository implements FinanceRepository {
     });
   }
 
-  private async writeTransaction(input: CreateTransactionInput): Promise<void> {
+  private async writeTransaction(input: CreateTransactionInput): Promise<string> {
     const transfer = input.type === 'transfer';
     const transaction: NewTransaction = {
       type: input.type,
@@ -196,7 +196,8 @@ export class CloudRepository implements FinanceRepository {
       deletedAt: null,
       version: 1,
     };
-    await createFirestoreFinzDataStore(this.database).createTransaction(this.uid, transaction);
+    const created = await createFirestoreFinzDataStore(this.database).createTransaction(this.uid, transaction);
+    return created.id;
   }
 
   watch(listener: (state: FinanceState) => void): () => void {
