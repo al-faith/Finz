@@ -1,4 +1,4 @@
-﻿# Finz Data Model v2
+# Finz Data Model v2
 
 Status: kontrak data v2. Security Rules v2 sudah diterapkan di `firestore.rules` dan diuji di `tests/firestore.rules.test.ts`. Model dan helper path ada di `src/data/v2/models.ts`; seed dan scripts sudah memakai path serta model v2. Tidak ada migrasi data.
 
@@ -353,15 +353,38 @@ Karena rules tidak memeriksa saldo maupun keberadaan `goalId`, aturan ini ditega
 
 ## Jalur Baca Cloud (D3b-1)
 
-D3b-1 menghubungkan layar ke data Firestore secara read-only. Belum ada onboarding dompet pertama dan belum ada mutasi transaksi/goal dari UI cloud.
+D3b-1 menghubungkan layar ke data Firestore secara read-only. D3b-2 menambahkan jalur tulis dompet/transaksi, onboarding akun baru, nama panggilan, dan perbaikan proyeksi tabungan tanpa riwayat setoran.
 
-- `ensureBootstrap` membuat profil + 9 kategori tanpa dompet bawaan. Dompet pertama akan dibuat lewat checklist onboarding D3b-2.
+- `ensureBootstrap` membuat profil + 9 kategori tanpa dompet bawaan. Dompet pertama dibuat lewat checklist onboarding D3b-2.
 - `CloudRepository` memakai satu state bersama `loading | ready | error | wipe-pending` dan satu set listener: profil, wallets, categories, budgets, goals, serta transaksi bulan berjalan. Dua subscriber berbagi listener yang sama; unsubscribe terakhir mematikan semuanya.
 - Transaksi bulan berjalan dibaca dengan query `deletedAt == null` + rentang `date` + `orderBy(date, 'desc')` + `limit(1001)`. Hasil dipotong ke 1000 dan `monthTruncated = true` bila ada 1001 dokumen. Saat bulan berganti dan dokumen kembali terlihat, listener transaksi dipasang ulang.
 - `cloud-mapper.ts` adalah mapper murni ke `FinanceSnapshot`: `credit` dan `investment` menjadi `kind: 'Bank'`; `savings`, arsip, dan dokumen terhapus tidak masuk daftar dompet; kategori `saldo-awal` disembunyikan; transaksi saldo awal ditandai `isOpeningBalance`; budget tanpa kategori menjadi `Tanpa kategori`; profil tanpa nama menjadi `Sahabat`; goal tanpa tenggat menjadi string kosong.
 - `createFinanceRepository` mengembalikan repository demo in-memory bila konfigurasi Firebase tidak lengkap. Bila lengkap, ia membuat sesi anonim, memakai cache Firestore persisten dengan fallback `memoryLocalCache()`, menghubungkan emulator bila diminta, lalu membuat `CloudRepository`. Kegagalan login anonim dilempar sebagai `CloudLoginError`. Firebase hanya dimuat lewat dynamic import setelah konfigurasi tersedia.
-- Temuan yang belum diperbaiki: mapper mengisi `monthlyHabit: 0`, sedangkan `calculateSavingsGoal` menolak nilai <= 0. Goal cloud yang sudah ada berisiko membuat `HomeScreen`/`SavingsScreen` gagal sampai D3c menambahkan data kebiasaan setoran.
-- `HomeScreen` tidak crash untuk data cloud kosong (tanpa dompet/transaksi/budget/goal): saldo 0, daftar kosong, kartu budget dan tabungan tidak dirender, dan `summarizeSavings([])` menghasilkan nol. Belum ada pesan empty state khusus; ini dibiarkan untuk keputusan desain berikutnya.
+- D3b-2 memperbaiki proyeksi tabungan tanpa riwayat: `monthlyHabit <= 0` tidak lagi melempar; status menjadi `tanpa-proyeksi`, `projectedMonths`/`projectedDate` menjadi `null`, saran dihitung dari sisa dan bulan sampai tenggat (tanpa tenggat = 0). UI menampilkan "Belum ada riwayat setoran".
+- D3b-2 menambahkan layar akun baru tanpa dompet/transaksi: judul "Mulai dari satu langkah kecil.", checklist tiga langkah dari data nyata, dan tombol "Tambah dompet"; bukan tampilan saldo nol bertumpuk.
+- D3b-2 menambahkan sheet nama panggilan "Mau dipanggil apa?" yang bisa dilewati (default "Sahabat") dan sheet tambah dompet dengan nama, jenis, serta saldo awal opsional. Sapaan memakai nama dan jam lokal.
+
+## Jalur Tulis Cloud (D3b-2)
+
+- `FinanceActions` tersedia hanya pada `CloudRepository`; repository demo tetap tanpa aksi tulis. Mode demo menampilkan `"Mode demo: transaksi belum tersimpan."` dan tidak menulis apa pun.
+- `createWallet` memetakan `Tunai -> cash`, `Bank -> bank`, `E-wallet -> ewallet`, menulis dompet baru, dan bila saldo awal > 0 juga menulis transaksi `income` berkategori `saldo-awal` dalam batch yang sama. Kategori `saldo-awal` dibaca dulu; bila belum ada, dibuat dalam batch yang sama.
+- `createTransaction` mengembalikan ID transaksi baru agar UI bisa memanggil undo. Pengeluaran/pemasukan menulis transaksi + satu dompet; transfer menulis transaksi + dua dompet. Tanggal kosong memakai `localDateString()`.
+- `softDeleteTransaction` dan `restoreTransaction` memakai soft delete/restore dengan `version + 1` dan membalik delta saldo dompet. `setDisplayName` menyimpan nama maksimal 80 karakter; nama kosong menjadi `null` dan mapper menampilkan "Sahabat".
+- `FinanceState.pendingWrites` bernilai true selama aksi tulis berjalan atau snapshot transaksi masih `metadata.hasPendingWrites`. UI menampilkan indikator kecil "Menunggu koneksi", menutup sheet segera, dan tidak menunggu commit sebelum memberi umpan balik. Metadata-only listener tidak menambah biaya baca dokumen; biaya listener dihitung saat dokumen server ditambah/diubah/dikeluarkan dari hasil query.
+- Toast "Tersimpan" + "Urungkan" memakai `softDeleteTransaction`; toast "Dihapus" + "Urungkan" memakai `restoreTransaction`. Transaksi saldo awal berlabel netral, tidak masuk filter Pemasukan, dan tidak bisa dihapus dari detail.
+
+Perkiraan reads/writes per aksi dengan listener aktif dan transaksi bertanggal bulan berjalan (angka action + listener, berdasarkan kode dan [pricing resmi](https://firebase.google.com/docs/firestore/pricing)):
+
+| Aksi | Read aksi | Write | Read listener | Total read |
+|---|---:|---:|---:|---:|
+| Tambah dompet saldo 0 | 0 | 1 | 1 | 1 |
+| Tambah dompet saldo awal > 0 | 1 | 2 | 2 | 3 |
+| Catat pengeluaran/pemasukan | 0 | 2 | 2 | 2 |
+| Catat transfer | 0 | 3 | 3 | 3 |
+| Urungkan catat (soft delete) pengeluaran/pemasukan | 1 | 2 | 2 | 3 |
+| Urungkan catat transfer | 1 | 3 | 3 | 4 |
+
+Jika kategori `saldo-awal` belum ada, tambah satu write (kategori) dan satu read listener kategori. Jika tanggal transaksi di luar bulan berjalan, listener transaksi tidak membaca dokumen itu. Angka ini belum diukur ke project nyata karena aturan tugas melarang login/deploy; angka dihitung dari jalur kode dan aturan billing resmi.
 
 ## Security Rules
 
