@@ -413,7 +413,7 @@ function SavingsList() {
               </div>
               <Progress value={metrics.progress} label={`${goal.name} ${metrics.progress} persen`} />
               <div className="dp-goal-facts">
-                <span><small>Estimasi</small><strong>{formatMonthYear(metrics.projectedDate)}</strong></span>
+                <span><small>Estimasi</small><strong>{metrics.projectedDate ? formatMonthYear(metrics.projectedDate) : 'Belum ada'}</strong></span>
                 <span><small>Disarankan</small><strong className="dp-money">{formatMoney(metrics.suggestedMonthly)}/bln</strong></span>
               </div>
             </article>
@@ -523,7 +523,7 @@ function SavingsDetail() {
   const goal = DEMO_SAVINGS_GOALS[0];
   const metrics = calculateSavingsGoal(goal, DEMO_TODAY);
   const extraMonthly = 200_000;
-  const fasterMonths = metrics.projectedMonths - Math.ceil(metrics.remaining / (goal.monthlyHabit + extraMonthly));
+  const fasterMonths = (metrics.projectedMonths ?? 0) - Math.ceil(metrics.remaining / (goal.monthlyHabit + extraMonthly));
   const history = [
     { label: 'Setoran bulan ini', date: '12 Nov', amount: goal.monthlyHabit },
     { label: 'Bulan lalu', date: '12 Okt', amount: goal.monthlyHabit },
@@ -563,7 +563,7 @@ function SavingsDetail() {
           </div>
           <div>
             <small>Proyeksi tercapai</small>
-            <strong>{formatMonthYear(metrics.projectedDate)}</strong>
+            <strong>{metrics.projectedDate ? formatMonthYear(metrics.projectedDate) : 'Belum ada'}</strong>
           </div>
           <div>
             <small>Tenggat</small>

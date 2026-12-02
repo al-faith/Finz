@@ -200,7 +200,7 @@ test('mapper menghitung spent anggaran hanya dari pengeluaran kategori itu', () 
   ]);
 });
 
-test('mapper mengambil collected goal dari saldo kantong dan monthlyHabit nol', () => {
+test('mapper mengambil collected goal dari saldo kantong dan monthlyHabit nol aman dihitung', () => {
   const { snapshot } = buildSnapshot({
     today: '2026-12-02',
     profile: { id: 'uid_alice', displayName: 'Alice' },
@@ -223,8 +223,8 @@ test('mapper mengambil collected goal dari saldo kantong dan monthlyHabit nol', 
     { id: 'goal_a', name: 'Laptop', target: 10_000_000, collected: 500_000, deadline: '2027-06-30', monthlyHabit: 0 },
     { id: 'goal_b', name: 'Liburan', target: 5_000_000, collected: 900_000, deadline: '', monthlyHabit: 0 },
   ]);
-  assert.throws(
-    () => calculateSavingsGoal(snapshot.savingsGoals[0], snapshot.today),
-    /Kebiasaan setoran harus lebih dari nol/,
-  );
+  const metrics = calculateSavingsGoal(snapshot.savingsGoals[0], snapshot.today);
+  assert.equal(metrics.status, 'tanpa-proyeksi');
+  assert.equal(metrics.projectedDate, null);
+  assert.equal(metrics.suggestedMonthly, 1_584_000);
 });

@@ -1,4 +1,4 @@
-export type SavingsStatus = 'Di jalur' | 'Agak terlambat' | 'Terlambat';
+export type SavingsStatus = 'Di jalur' | 'Agak terlambat' | 'Terlambat' | 'tanpa-proyeksi';
 
 export interface SavingsGoal {
   id: string;
@@ -13,8 +13,8 @@ export interface SavingsGoalMetrics {
   remaining: number;
   monthsRemaining: number;
   suggestedMonthly: number;
-  projectedMonths: number;
-  projectedDate: string;
+  projectedMonths: number | null;
+  projectedDate: string | null;
   lateMonths: number;
   progress: number;
   status: SavingsStatus;
@@ -55,13 +55,27 @@ function roundUpToThousand(value: number): number {
 }
 
 export function calculateSavingsGoal(goal: SavingsGoal, today: string): SavingsGoalMetrics {
+  const remaining = Math.max(0, goal.target - goal.collected);
+  const monthsRemaining = goal.deadline
+    ? Math.max(1, monthIndex(parseDate(goal.deadline)) - monthIndex(parseDate(today)))
+    : 0;
+  const suggestedMonthly = remaining === 0 || monthsRemaining === 0
+    ? 0
+    : roundUpToThousand(remaining / monthsRemaining);
+
   if (goal.monthlyHabit <= 0) {
-    throw new Error('Kebiasaan setoran harus lebih dari nol.');
+    return {
+      remaining,
+      monthsRemaining,
+      suggestedMonthly,
+      projectedMonths: null,
+      projectedDate: null,
+      lateMonths: 0,
+      progress: goal.target > 0 ? Math.min(100, Math.round((goal.collected / goal.target) * 100)) : 0,
+      status: 'tanpa-proyeksi',
+    };
   }
 
-  const remaining = Math.max(0, goal.target - goal.collected);
-  const monthsRemaining = Math.max(1, monthIndex(parseDate(goal.deadline)) - monthIndex(parseDate(today)));
-  const suggestedMonthly = roundUpToThousand(remaining / monthsRemaining);
   const projectedMonths = Math.ceil(remaining / goal.monthlyHabit);
   const projectedDate = addMonths(today, projectedMonths);
   const lateMonths = Math.max(0, projectedMonths - monthsRemaining);

@@ -8,7 +8,12 @@ import { Icon, type IconName } from '../components/Icon';
 function statusIcon(status: SavingsStatus): IconName {
   if (status === 'Di jalur') return 'check';
   if (status === 'Agak terlambat') return 'calendar';
+  if (status === 'tanpa-proyeksi') return 'info';
   return 'help';
+}
+
+function statusLabel(status: SavingsStatus): string {
+  return status === 'tanpa-proyeksi' ? 'Belum ada riwayat setoran' : status;
 }
 
 export function SavingsScreen({
@@ -51,10 +56,12 @@ export function SavingsScreen({
             <div className="fz-goal-head">
               <div>
                 <h2 className="fz-section-title">{goal.name}</h2>
-                <p className="fz-muted-small">Tenggat {formatMonthYear(goal.deadline)}</p>
+                <p className="fz-muted-small">
+                  Tenggat {goal.deadline ? formatMonthYear(goal.deadline) : 'belum ditentukan'}
+                </p>
               </div>
               <span className="fz-status">
-                <Icon name={statusIcon(metrics.status)} size={12} /> {metrics.status}
+                <Icon name={statusIcon(metrics.status)} size={12} /> {statusLabel(metrics.status)}
               </span>
             </div>
             <Progress value={metrics.progress} label={`${goal.name} ${metrics.progress}%`} />
@@ -63,9 +70,11 @@ export function SavingsScreen({
               <span><strong>{formatMoney(metrics.remaining)}</strong><small>sisa</small></span>
               <span><strong>{formatMoney(metrics.suggestedMonthly)}</strong><small>saran / bulan</small></span>
             </div>
-            <p className="fz-card-note">
-              Proyeksi {formatMonthYear(metrics.projectedDate)} dari kebiasaan {formatMoney(goal.monthlyHabit)}/bulan.
-            </p>
+            {metrics.projectedDate && (
+              <p className="fz-card-note">
+                Proyeksi {formatMonthYear(metrics.projectedDate)} dari kebiasaan {formatMoney(goal.monthlyHabit)}/bulan.
+              </p>
+            )}
           </article>
         ))}
       </div>
