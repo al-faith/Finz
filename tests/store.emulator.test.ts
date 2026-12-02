@@ -6,8 +6,10 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, updateDoc, writeBatch, type Firestore, type Query, type QuerySnapshot, type Unsubscribe } from 'firebase/firestore';
 
+import { CloudRepository, type CloudSubscribe, type CloudVisibilitySource } from '../src/data/cloud-repository.ts';
+import type { FinanceState } from '../src/data/repository.ts';
 import { createFirestoreFinzDataStore, GoalHasBalanceError } from '../src/data/v2/firestore-store.ts';
 import { goalCollected, monthBounds, periodSummary } from '../src/data/v2/money.ts';
 import type { NewGoal, NewTransaction, Wallet } from '../src/data/v2/models.ts';
@@ -534,3 +536,238 @@ test('seed demo deterministik, idempoten, dan berisi 8 transaksi bulan ini', asy
   const transactionCount = await getDocs(collection(database, 'users', ALICE, 'transactions'));
   assert.equal(transactionCount.size, 13);
 });
+
+function cloudRepository(
+  uid = ALICE,
+  options: Partial<ConstructorParameters<typeof CloudRepository>[0]> = {},
+): CloudRepository {
+  return new CloudRepository({
+    db: testEnv.authenticatedContext(uid).firestore(),
+    uid,
+    ...options,
+  });
+}
+
+function waitForCloudState(
+  repository: CloudRepository,
+  predicate: (state: FinanceState) => boolean,
+  timeoutMs = 10_000,
+): Promise<FinanceState> {
+  return new Promise((resolve, reject) => {
+    let active = true;
+    let stop: () => void = () => undefined;
+    const timer = setTimeout(() => {
+      active = false;
+      stop();
+      reject(new Error('Batas waktu menunggu state cloud terlampaui.'));
+    }, timeoutMs);
+
+    stop = repository.watch((state) => {
+      if (!active || !predicate(state)) return;
+      active = false;
+      clearTimeout(timer);
+      resolve(state);
+      stop();
+    });
+
+    if (!active) stop();
+  });
+}
+
+function countingSubscribe(): {
+  subscribe: CloudSubscribe;
+  calls: () => number;
+  active: () => number;
+} {
+  let calls = 0;
+  let active = 0;
+  const subscribe: CloudSubscribe = (reference, onNext, onError) => {
+    calls += 1;
+    active += 1;
+    const stop: Unsubscribe = onSnapshot(
+      reference as Query,
+      onNext as (snapshot: QuerySnapshot) => void,
+      onError,
+    );
+    return () => {
+      active -= 1;
+      stop();
+    };
+  };
+  return { subscribe, calls: () => calls, active: () => active };
+}
+
+class TestVisibility implements CloudVisibilitySource {
+  visibilityState = 'visible';
+  private readonly listeners = new Set<() => void>();
+
+  addEventListener(_type: 'visibilitychange', listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  removeEventListener(_type: 'visibilitychange', listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  dispatch(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+test('CloudRepository bootstrap menyajikan profil, kategori, dan dompet kosong', async () => {
+  const repository = cloudRepository();
+  const state = await waitForCloudState(repository, (item) => item.status === 'ready');
+  assert.equal(repository.mode, 'cloud');
+  if (state.status !== 'ready') return;
+
+  assert.equal(state.data.profile.displayName, 'Sahabat');
+  assert.deepEqual(state.data.wallets, []);
+  assert.deepEqual(state.data.categories.map((item) => item.id).sort(), [
+    'category_bills',
+    'category_entertainment',
+    'category_food',
+    'category_other',
+    'category_other-income',
+    'category_salary',
+    'category_shopping',
+    'category_transport',
+  ]);
+  assert.equal(state.data.transactions.length, 0);
+  assert.equal(state.monthTruncated, false);
+});
+
+test('CloudRepository memantau dompet dan transaksi aktif secara langsung', async () => {
+  const repository = cloudRepository();
+  await waitForCloudState(repository, (item) => item.status === 'ready');
+  const states: FinanceState[] = [];
+  const stop = repository.watch((state) => states.push(state));
+
+  try {
+    await seedWalletFixtures(ALICE);
+    await waitForCloudState(repository, (state) =>
+      state.status === 'ready' && state.data.wallets.length === WALLET_FIXTURES.length,
+    );
+
+    const store = storeFor();
+    const created = await store.createTransaction(ALICE, transaction({
+      amount: 50_000,
+      description: 'Cloud aktif',
+    }));
+    await waitForCloudState(repository, (state) =>
+      state.status === 'ready' && state.data.transactions.some((item) => item.id === created.id),
+    );
+
+    await store.softDeleteTransaction(ALICE, created.id);
+    const deleted = await waitForCloudState(repository, (state) =>
+      state.status === 'ready' && state.data.transactions.length === 0,
+    );
+    assert.equal(deleted.status, 'ready');
+  } finally {
+    stop();
+  }
+});
+
+test('CloudRepository wipe-pending tidak memasang listener', async () => {
+  const store = storeFor();
+  await store.ensureBootstrap(ALICE, 'Alice');
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'users', ALICE), {
+      deletionRequestedAt: new Date().toISOString(),
+    });
+  });
+
+  const counter = countingSubscribe();
+  const repository = cloudRepository(ALICE, { subscribe: counter.subscribe });
+  const state = await waitForCloudState(repository, (item) => item.status === 'wipe-pending');
+  assert.equal(state.status, 'wipe-pending');
+  assert.equal(counter.calls(), 0);
+  assert.equal(counter.active(), 0);
+});
+
+test('dua subscriber CloudRepository berbagi satu pemasangan listener', async () => {
+  const counter = countingSubscribe();
+  const repository = cloudRepository(ALICE, { subscribe: counter.subscribe });
+  const first: FinanceState[] = [];
+  const second: FinanceState[] = [];
+
+  const stopFirst = repository.watch((state) => first.push(state));
+  const stopSecond = repository.watch((state) => second.push(state));
+  await waitForCloudState(repository, (state) => state.status === 'ready');
+
+  assert.equal(counter.calls(), 6);
+  assert.equal(counter.active(), 6);
+  assert.deepEqual(first.at(-1), second.at(-1));
+
+  stopFirst();
+  assert.equal(counter.active(), 6);
+  stopSecond();
+  assert.equal(counter.active(), 0);
+});
+
+test('CloudRepository menandai transaksi bulan lebih dari 1000 sebagai truncated', async () => {
+  await seedTransactionDocuments(ALICE, 1001, today());
+  const repository = cloudRepository();
+  const state = await waitForCloudState(repository, (item) => item.status === 'ready');
+  if (state.status !== 'ready') return;
+
+  assert.equal(state.data.transactions.length, 1000);
+  assert.equal(state.monthTruncated, true);
+});
+
+async function waitForCondition(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > timeoutMs) throw new Error('Batas waktu kondisi terlampaui.');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+test('CloudRepository memuat ulang transaksi saat bulan berganti dan terlihat', async () => {
+  const store = storeFor();
+  await bootstrapWithWallets(store);
+  await store.createTransaction(ALICE, transaction({
+    date: '2026-12-15',
+    description: 'Desember',
+  }));
+  await store.createTransaction(ALICE, transaction({
+    date: '2027-01-10',
+    description: 'Januari',
+  }));
+
+  let now = new Date(2026, 11, 20, 10, 0, 0);
+  const visibility = new TestVisibility();
+  const counter = countingSubscribe();
+  const repository = cloudRepository(ALICE, {
+    subscribe: counter.subscribe,
+    now: () => now,
+    visibility,
+  });
+
+  const states: FinanceState[] = [];
+  const stop = repository.watch((state) => states.push(state));
+  try {
+    await waitForCondition(() => {
+      const state = states.at(-1);
+      return state?.status === 'ready' && state.data.transactions.some((item) => item.title === 'Desember');
+    });
+    const december = states.at(-1);
+    if (december?.status !== 'ready') return;
+    assert.equal(december.data.transactions.some((item) => item.title === 'Januari'), false);
+    assert.equal(counter.calls(), 6);
+
+    now = new Date(2027, 0, 5, 9, 0, 0);
+    visibility.dispatch();
+
+    await waitForCondition(() => {
+      const state = states.at(-1);
+      return state?.status === 'ready' && state.data.transactions.some((item) => item.title === 'Januari');
+    });
+    const january = states.at(-1);
+    if (january?.status !== 'ready') return;
+    assert.equal(january.data.transactions.some((item) => item.title === 'Desember'), false);
+    assert.equal(counter.calls(), 7);
+  } finally {
+    stop();
+  }
+});
+

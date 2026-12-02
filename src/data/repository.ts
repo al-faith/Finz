@@ -49,6 +49,16 @@ export interface FinanceSnapshot {
   savingsGoals: SavingsGoal[];
 }
 
+export type FinanceState =
+  | { status: 'loading' }
+  | { status: 'ready'; data: FinanceSnapshot; monthTruncated: boolean }
+  | { status: 'error'; message: string }
+  | { status: 'wipe-pending' };
+
+export type FinanceRepositoryMode = 'demo' | 'cloud';
+
 export interface FinanceRepository {
+  readonly mode: FinanceRepositoryMode;
   loadSnapshot(): Promise<FinanceSnapshot>;
+  watch?(listener: (state: FinanceState) => void): () => void;
 }
