@@ -16,7 +16,14 @@ import {
 
 import { localDateString, monthKey } from '../design/dates.ts';
 import { buildSnapshot } from './cloud-mapper.ts';
-import type { FinanceRepository, FinanceState, FinanceSnapshot } from './repository.ts';
+import type {
+  CreateTransactionInput,
+  CreateWalletInput,
+  FinanceActions,
+  FinanceRepository,
+  FinanceState,
+  FinanceSnapshot,
+} from './repository.ts';
 import { createFirestoreFinzDataStore } from './v2/firestore-store.ts';
 import { monthBounds } from './v2/money.ts';
 import {
@@ -27,6 +34,7 @@ import {
   type Category,
   type Goal,
   type Profile,
+  type NewTransaction,
   type SubcollectionName,
   type Transaction,
   type Wallet,
@@ -37,10 +45,15 @@ const MAX_MONTH_TRANSACTIONS = 1000;
 
 type Snapshot = DocumentSnapshot | QuerySnapshot;
 
+export interface CloudSubscribeOptions {
+  includeMetadataChanges?: boolean;
+}
+
 export type CloudSubscribe = (
   reference: DocumentReference | Query,
   onNext: (snapshot: Snapshot) => void,
   onError: (error: Error) => void,
+  options?: CloudSubscribeOptions,
 ) => Unsubscribe;
 
 export interface CloudVisibilitySource {
@@ -57,9 +70,10 @@ export interface CloudRepositoryOptions {
   visibility?: CloudVisibilitySource | null;
 }
 
-const defaultSubscribe: CloudSubscribe = (reference, onNext, onError) =>
+const defaultSubscribe: CloudSubscribe = (reference, onNext, onError, options) =>
   onSnapshot(
     reference as Query,
+    { includeMetadataChanges: options?.includeMetadataChanges ?? false },
     onNext as (snapshot: QuerySnapshot) => void,
     onError,
   );
@@ -76,6 +90,7 @@ type Source = 'profile' | 'wallets' | 'categories' | 'budgets' | 'goals' | 'tran
 
 export class CloudRepository implements FinanceRepository {
   readonly mode = 'cloud' as const;
+  readonly actions: FinanceActions;
 
   private readonly database: Firestore;
   private readonly uid: string;
@@ -92,6 +107,8 @@ export class CloudRepository implements FinanceRepository {
   private transactionUnsubscribe: Unsubscribe | null = null;
   private transactionMonth = '';
   private monthTruncated = false;
+  private snapshotPendingWrites = false;
+  private actionPendingWrites = 0;
 
   private profile: Profile | null = null;
   private wallets: Wallet[] = [];
@@ -111,6 +128,75 @@ export class CloudRepository implements FinanceRepository {
           ? null
           : (document as unknown as CloudVisibilitySource)
         : options.visibility;
+
+    this.actions = {
+      createWallet: (input) => this.track(this.writeWallet(input)),
+      createTransaction: (input) => this.track(this.writeTransaction(input)),
+      softDeleteTransaction: (id) => this.track(
+        createFirestoreFinzDataStore(this.database).softDeleteTransaction(this.uid, id),
+      ),
+      restoreTransaction: (id) => this.track(
+        createFirestoreFinzDataStore(this.database).restoreTransaction(this.uid, id),
+      ),
+      setDisplayName: (name) => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .updateProfile(this.uid, { displayName: name.trim() || null })
+          .then(() => undefined),
+      ),
+    };
+  }
+
+  private track<T>(operation: Promise<T>): Promise<T> {
+    this.actionPendingWrites += 1;
+    this.emitReadyIfPossible();
+    return operation.finally(() => {
+      this.actionPendingWrites = Math.max(0, this.actionPendingWrites - 1);
+      this.emitReadyIfPossible();
+    });
+  }
+
+  private emitReadyIfPossible(): void {
+    if (this.state.status === 'ready') this.emitReady();
+  }
+
+  private async writeWallet(input: CreateWalletInput): Promise<void> {
+    const typeByKind: Record<CreateWalletInput['type'], Wallet['type']> = {
+      Tunai: 'cash',
+      Bank: 'bank',
+      'E-wallet': 'ewallet',
+    };
+    await createFirestoreFinzDataStore(this.database).createWallet(this.uid, {
+      name: input.name.trim(),
+      type: typeByKind[input.type],
+      balance: input.openingBalance,
+      currency: 'IDR',
+      color: '#d99a1e',
+      icon: 'wallet',
+      archived: false,
+      sortOrder: 0,
+      goalId: null,
+      deletedAt: null,
+      version: 1,
+    });
+  }
+
+  private async writeTransaction(input: CreateTransactionInput): Promise<void> {
+    const transfer = input.type === 'transfer';
+    const transaction: NewTransaction = {
+      type: input.type,
+      amount: input.amount,
+      walletId: input.walletId,
+      toWalletId: transfer ? input.toWalletId ?? null : null,
+      categoryId: transfer ? null : input.categoryId ?? null,
+      note: input.description,
+      date: input.date || localDateString(),
+      source: 'manual',
+      description: input.description,
+      payment: null,
+      deletedAt: null,
+      version: 1,
+    };
+    await createFirestoreFinzDataStore(this.database).createTransaction(this.uid, transaction);
   }
 
   watch(listener: (state: FinanceState) => void): () => void {
@@ -185,6 +271,8 @@ export class CloudRepository implements FinanceRepository {
     this.goals = [];
     this.transactions = [];
     this.monthTruncated = false;
+    this.snapshotPendingWrites = false;
+    this.actionPendingWrites = 0;
   }
 
   private teardownListeners(): void {
@@ -228,7 +316,12 @@ export class CloudRepository implements FinanceRepository {
       monthTransactions: this.transactions,
       truncated: this.monthTruncated,
     });
-    this.emit({ status: 'ready', data: result.snapshot, monthTruncated: result.monthTruncated });
+    this.emit({
+      status: 'ready',
+      data: result.snapshot,
+      monthTruncated: result.monthTruncated,
+      pendingWrites: this.snapshotPendingWrites || this.actionPendingWrites > 0,
+    });
     if (month !== this.transactionMonth) this.transactionMonth = month;
   }
 
@@ -294,6 +387,7 @@ export class CloudRepository implements FinanceRepository {
     this.transactionUnsubscribe?.();
     this.transactionMonth = monthKey(this.now());
     this.monthTruncated = false;
+    this.snapshotPendingWrites = false;
     const { startDate, endDate } = monthBounds(`${this.transactionMonth}-01`);
     const reference = query(
       collection(this.database, userCollectionPath(this.uid, COLLECTIONS.transactions)),
@@ -308,11 +402,13 @@ export class CloudRepository implements FinanceRepository {
       (snapshot) => {
         if (runId !== this.runId) return;
         const querySnapshot = snapshot as QuerySnapshot;
+        this.snapshotPendingWrites = querySnapshot.metadata.hasPendingWrites;
         this.monthTruncated = querySnapshot.size > MAX_MONTH_TRANSACTIONS;
         this.transactions = documentList<Transaction>(querySnapshot).slice(0, MAX_MONTH_TRANSACTIONS);
         this.markReady('transactions', runId);
       },
       () => this.fail(runId),
+      { includeMetadataChanges: true },
     );
   }
 

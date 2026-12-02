@@ -25,7 +25,7 @@ export function useFinanceSnapshot(repository: FinanceRepository | null): Financ
 
     repository.loadSnapshot().then(
       (data) => {
-        if (active) setState({ status: 'ready', data, monthTruncated: false });
+        if (active) setState({ status: 'ready', data, monthTruncated: false, pendingWrites: false });
       },
       () => {
         if (active) setState({ status: 'error', message: 'Data demo belum bisa dimuat.' });

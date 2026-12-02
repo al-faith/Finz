@@ -667,6 +667,165 @@ test('CloudRepository memantau dompet dan transaksi aktif secara langsung', asyn
   }
 });
 
+test('CloudRepository actions membuat dompet dengan saldo awal dan pendingWrites', async () => {
+  const repository = cloudRepository();
+  const states: FinanceState[] = [];
+  const stop = repository.watch((state) => states.push(state));
+  try {
+    await waitForCloudState(repository, (state) => state.status === 'ready');
+    assert.ok(repository.actions);
+
+    const write = repository.actions.createWallet({
+      name: 'Dompet awal',
+      type: 'Tunai',
+      openingBalance: 250_000,
+    });
+    const optimistic = states.at(-1);
+    assert.equal(optimistic?.status === 'ready' ? optimistic.pendingWrites : false, true);
+
+    await write;
+    const state = await waitForCloudState(repository, (item) =>
+      item.status === 'ready'
+      && item.pendingWrites === false
+      && item.data.wallets.some((wallet) => wallet.name === 'Dompet awal' && wallet.balance === 250_000),
+    );
+    if (state.status !== 'ready') return;
+    const wallet = state.data.wallets.find((item) => item.name === 'Dompet awal');
+    assert.ok(wallet);
+    const opening = state.data.transactions.find((item) => item.walletId === wallet.id);
+    assert.ok(opening);
+    assert.equal(opening.amount, 250_000);
+    assert.equal(opening.isOpeningBalance, true);
+  } finally {
+    stop();
+  }
+});
+
+test('CloudRepository actions mencatat pengeluaran, pemasukan, dan transfer', async () => {
+  const repository = cloudRepository();
+  await waitForCloudState(repository, (item) => item.status === 'ready');
+  assert.ok(repository.actions);
+
+  await repository.actions.createWallet({ name: 'Tunai', type: 'Tunai', openingBalance: 500_000 });
+  await repository.actions.createWallet({ name: 'Bank', type: 'Bank', openingBalance: 100_000 });
+  const seeded = await waitForCloudState(repository, (item) =>
+    item.status === 'ready'
+    && item.data.wallets.length === 2
+    && item.pendingWrites === false,
+  );
+  if (seeded.status !== 'ready') return;
+  const cash = seeded.data.wallets.find((item) => item.name === 'Tunai');
+  const bank = seeded.data.wallets.find((item) => item.name === 'Bank');
+  assert.ok(cash);
+  assert.ok(bank);
+
+  await repository.actions.createTransaction({
+    type: 'expense',
+    amount: 30_000,
+    walletId: cash.id,
+    categoryId: 'category_food',
+    description: 'Makan',
+    date: today(),
+  });
+  await repository.actions.createTransaction({
+    type: 'income',
+    amount: 200_000,
+    walletId: bank.id,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+    date: today(),
+  });
+  await repository.actions.createTransaction({
+    type: 'transfer',
+    amount: 50_000,
+    walletId: cash.id,
+    toWalletId: bank.id,
+    description: 'Pindah dana',
+    date: today(),
+  });
+
+  const state = await waitForCloudState(repository, (item) =>
+    item.status === 'ready'
+    && item.pendingWrites === false
+    && item.data.transactions.length === 5,
+  );
+  if (state.status !== 'ready') return;
+
+  assert.equal(balanceOf(state.data.wallets, cash.id), 420_000);
+  assert.equal(balanceOf(state.data.wallets, bank.id), 350_000);
+  const income = state.data.transactions
+    .filter((item) => item.type === 'income' && !item.isOpeningBalance)
+    .reduce((total, item) => total + item.amount, 0);
+  const expense = state.data.transactions
+    .filter((item) => item.type === 'expense')
+    .reduce((total, item) => total + item.amount, 0);
+  assert.equal(income, 200_000);
+  assert.equal(expense, 30_000);
+});
+
+test('CloudRepository actions menghapus lalu memulihkan transaksi', async () => {
+  const repository = cloudRepository();
+  await waitForCloudState(repository, (item) => item.status === 'ready');
+  assert.ok(repository.actions);
+
+  await repository.actions.createWallet({ name: 'Bank', type: 'Bank', openingBalance: 100_000 });
+  const seeded = await waitForCloudState(repository, (item) =>
+    item.status === 'ready' && item.data.wallets.length === 1 && item.pendingWrites === false,
+  );
+  if (seeded.status !== 'ready') return;
+  const wallet = seeded.data.wallets[0];
+
+  await repository.actions.createTransaction({
+    type: 'expense',
+    amount: 40_000,
+    walletId: wallet.id,
+    categoryId: 'category_food',
+    description: 'Hapus saya',
+    date: today(),
+  });
+  const created = await waitForCloudState(repository, (item) =>
+    item.status === 'ready'
+    && item.pendingWrites === false
+    && item.data.transactions.some((transaction) => transaction.title === 'Hapus saya'),
+  );
+  if (created.status !== 'ready') return;
+  const transaction = created.data.transactions.find((item) => item.title === 'Hapus saya');
+  assert.ok(transaction);
+  assert.equal(balanceOf(created.data.wallets, wallet.id), 60_000);
+
+  await repository.actions.softDeleteTransaction(transaction.id);
+  const deleted = await waitForCloudState(repository, (item) =>
+    item.status === 'ready'
+    && item.pendingWrites === false
+    && !item.data.transactions.some((entry) => entry.id === transaction.id),
+  );
+  if (deleted.status !== 'ready') return;
+  assert.equal(balanceOf(deleted.data.wallets, wallet.id), 100_000);
+
+  await repository.actions.restoreTransaction(transaction.id);
+  const restored = await waitForCloudState(repository, (item) =>
+    item.status === 'ready'
+    && item.pendingWrites === false
+    && item.data.transactions.some((entry) => entry.id === transaction.id),
+  );
+  if (restored.status !== 'ready') return;
+  assert.equal(balanceOf(restored.data.wallets, wallet.id), 60_000);
+});
+
+test('CloudRepository actions menyimpan nama panggilan', async () => {
+  const repository = cloudRepository();
+  await waitForCloudState(repository, (item) => item.status === 'ready');
+  assert.ok(repository.actions);
+
+  await repository.actions.setDisplayName('Rina');
+  const state = await waitForCloudState(repository, (item) =>
+    item.status === 'ready'
+    && item.pendingWrites === false
+    && item.data.profile.displayName === 'Rina',
+  );
+  assert.equal(state.status, 'ready');
+});
+
 test('CloudRepository wipe-pending tidak memasang listener', async () => {
   const store = storeFor();
   await store.ensureBootstrap(ALICE, 'Alice');

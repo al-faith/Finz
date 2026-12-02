@@ -51,14 +51,39 @@ export interface FinanceSnapshot {
 
 export type FinanceState =
   | { status: 'loading' }
-  | { status: 'ready'; data: FinanceSnapshot; monthTruncated: boolean }
+  | { status: 'ready'; data: FinanceSnapshot; monthTruncated: boolean; pendingWrites: boolean }
   | { status: 'error'; message: string }
   | { status: 'wipe-pending' };
 
 export type FinanceRepositoryMode = 'demo' | 'cloud';
 
+export interface CreateWalletInput {
+  name: string;
+  type: Wallet['kind'];
+  openingBalance: number;
+}
+
+export interface CreateTransactionInput {
+  type: TransactionKind;
+  amount: number;
+  walletId: string;
+  toWalletId?: string;
+  categoryId?: string;
+  description: string;
+  date: string;
+}
+
+export interface FinanceActions {
+  createWallet(input: CreateWalletInput): Promise<void>;
+  createTransaction(input: CreateTransactionInput): Promise<void>;
+  softDeleteTransaction(id: string): Promise<void>;
+  restoreTransaction(id: string): Promise<void>;
+  setDisplayName(name: string): Promise<void>;
+}
+
 export interface FinanceRepository {
   readonly mode: FinanceRepositoryMode;
+  readonly actions?: FinanceActions;
   loadSnapshot(): Promise<FinanceSnapshot>;
   watch?(listener: (state: FinanceState) => void): () => void;
 }
