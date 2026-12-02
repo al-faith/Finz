@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { createFinanceRepository } from '../data/create-repository';
-import type { FinanceRepository } from '../data/repository';
+import type { CreateWalletInput, FinanceRepository } from '../data/repository';
+import { AddWalletSheet } from '../components/AddWalletSheet';
 import { CatatSheet } from '../components/CatatSheet';
 import { DesktopSidebar } from '../components/DesktopSidebar';
 import { MobileTabBar } from '../components/MobileTabBar';
+import { NamePromptSheet } from '../components/NamePromptSheet';
+import { Toast, type ToastMessage } from '../components/Toast';
 import { HomeScreen } from '../screens/HomeScreen';
 import { TransactionsScreen } from '../screens/TransactionsScreen';
 import { SenScreen } from '../screens/SenScreen';
@@ -14,12 +17,17 @@ import { useFinanceSnapshot } from './useFinanceSnapshot';
 import { getInitials } from '../design/format';
 import '../design/app.css';
 
+const NAME_PROMPT_KEY = 'finz:name-prompted';
+
 export default function NewFinzApp() {
   const [repository, setRepository] = useState<FinanceRepository | null>(null);
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
   const snapshot = useFinanceSnapshot(repository);
   const { route, navigate } = useAppRoute();
   const [catatOpen, setCatatOpen] = useState(false);
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [namePromptOpen, setNamePromptOpen] = useState(false);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -39,6 +47,14 @@ export default function NewFinzApp() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (snapshot.status !== 'ready') return;
+    if (repository?.mode !== 'cloud' || !repository.actions) return;
+    if (snapshot.data.profile.displayName !== 'Sahabat') return;
+    if (window.localStorage.getItem(NAME_PROMPT_KEY)) return;
+    setNamePromptOpen(true);
+  }, [repository, snapshot]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -76,6 +92,37 @@ export default function NewFinzApp() {
       root.style.removeProperty('--fz-sen-viewport-height');
     };
   }, [route]);
+
+  function notify(message: string, actionLabel?: string, onAction?: () => void) {
+    setToast({ id: Date.now(), message, actionLabel, onAction });
+  }
+
+  function saveWallet(input: CreateWalletInput) {
+    const actions = repository?.actions;
+    setWalletOpen(false);
+    if (!actions) {
+      notify('Mode demo: dompet belum tersimpan.');
+      return;
+    }
+    void actions.createWallet(input).catch(() => {
+      notify('Dompet belum bisa disimpan. Coba lagi.');
+    });
+  }
+
+  function saveName(name: string) {
+    setNamePromptOpen(false);
+    window.localStorage.setItem(NAME_PROMPT_KEY, '1');
+    const actions = repository?.actions;
+    if (!actions) return;
+    void actions.setDisplayName(name).catch(() => {
+      notify('Nama belum bisa disimpan. Coba lagi.');
+    });
+  }
+
+  function skipName() {
+    setNamePromptOpen(false);
+    window.localStorage.setItem(NAME_PROMPT_KEY, '1');
+  }
 
   if (repositoryError) {
     return (
@@ -137,6 +184,7 @@ export default function NewFinzApp() {
               onNavigate={navigate}
               onCatat={() => setCatatOpen(true)}
               onSettings={openSettings}
+              onAddWallet={() => setWalletOpen(true)}
             />
           )}
           {route === 'transactions' && (
@@ -168,6 +216,26 @@ export default function NewFinzApp() {
 
         <MobileTabBar active={route} onNavigate={navigate} onCatat={() => setCatatOpen(true)} />
       </div>
+
+      {snapshot.pendingWrites && (
+        <div className="fz-pending-indicator" role="status">Menunggu koneksi</div>
+      )}
+
+      {walletOpen && (
+        <AddWalletSheet
+          onClose={() => setWalletOpen(false)}
+          onSave={saveWallet}
+        />
+      )}
+
+      {namePromptOpen && (
+        <NamePromptSheet
+          onClose={skipName}
+          onSave={saveName}
+        />
+      )}
+
+      {toast && <Toast toast={toast} onDismiss={() => setToast(null)} />}
 
       {catatOpen && (
         <CatatSheet

@@ -12,12 +12,74 @@ export function HomeScreen({
   onNavigate,
   onCatat,
   onSettings,
+  onAddWallet,
 }: {
   data: FinanceSnapshot;
   onNavigate: (route: AppRoute) => void;
   onCatat: () => void;
   onSettings: () => void;
+  onAddWallet: () => void;
 }) {
+  const newAccount = data.wallets.length === 0 && data.transactions.length === 0;
+  if (newAccount) {
+    const checklist = [
+      { done: data.wallets.length > 0, title: 'Tambah dompet pertama', detail: 'Tunai, rekening, atau e-wallet.' },
+      { done: data.transactions.length > 0, title: 'Catat transaksi pertama', detail: 'Cukup nominal dan kategori.' },
+      { done: data.savingsGoals.length > 0, title: 'Buat target tabungan', detail: 'Tentukan tujuan dan tenggatnya.' },
+    ];
+    const completed = checklist.filter((item) => item.done).length;
+    const activeIndex = checklist.findIndex((item) => !item.done);
+
+    return (
+      <div className="fz-screen fz-home fz-new-account">
+        <PageHeader
+          eyebrow="Akun baru"
+          title="Mulai dari satu langkah kecil."
+          initials={getInitials(data.profile.displayName)}
+          onOpenSettings={onSettings}
+        />
+
+        <section className="fz-card fz-onboarding-card">
+          <div className="fz-onboarding-meta">
+            <span>{completed} dari 3 selesai</span>
+            <span>± 2 menit</span>
+          </div>
+          <Progress value={(completed / 3) * 100} label={`Progres onboarding ${completed} dari 3`} />
+          <p className="fz-onboarding-copy">
+            Tiga langkah ini cukup untuk membuat Finz terasa berguna sejak hari pertama.
+          </p>
+          <div className="fz-checklist">
+            {checklist.map((item, index) => (
+              <div
+                className="fz-check-item"
+                data-active={index === activeIndex}
+                data-done={item.done}
+                key={item.title}
+              >
+                <span className="fz-check-mark">
+                  {item.done ? <Icon name="check" size={16} /> : index + 1}
+                </span>
+                <span>
+                  <strong>{item.title}</strong>
+                  <small>{item.detail}</small>
+                </span>
+                {!item.done && <Icon name="chevron-right" size={18} />}
+              </div>
+            ))}
+          </div>
+          <button className="fz-primary-button fz-onboarding-add" type="button" onClick={onAddWallet}>
+            Tambah dompet <Icon name="plus" size={18} />
+          </button>
+        </section>
+
+        <section className="fz-soft-note">
+          <span className="fz-note-icon"><Icon name="chat" size={18} /></span>
+          <p><strong>Belum perlu mengisi apa pun.</strong> Finz akan menampilkan ringkasan setelah ada transaksi pertama.</p>
+        </section>
+      </div>
+    );
+  }
+
   const month = data.today.slice(0, 7);
   const monthTransactions = data.transactions.filter((item) => item.date.startsWith(month));
   const income = monthTransactions.filter((item) => item.type === 'income').reduce((total, item) => total + item.amount, 0);
