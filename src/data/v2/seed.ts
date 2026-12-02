@@ -1,5 +1,6 @@
 ﻿import { doc, getDoc, writeBatch, type Firestore, type WriteBatch } from 'firebase/firestore';
 
+import { localDateString } from '../../design/dates.ts';
 import { DEFAULT_CATEGORIES, OPENING_BALANCE_CATEGORY_ID } from './defaults.ts';
 import {
   COLLECTIONS,
@@ -11,8 +12,6 @@ import {
   type Transaction,
   type Wallet,
 } from './models.ts';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const IDS = {
   walletCash: 'wallet_cash',
@@ -43,22 +42,24 @@ function iso(value: Date): string {
 }
 
 function dateOnly(value: Date): string {
-  return value.toISOString().slice(0, 10);
+  return localDateString(value);
 }
 
 function daysFromNow(days: number): string {
-  return dateOnly(new Date(Date.now() + days * DAY_MS));
+  const value = new Date();
+  value.setDate(value.getDate() + days);
+  return dateOnly(value);
 }
 
 function currentMonthDate(daysAgo: number): string {
   const now = new Date();
-  const day = Math.max(1, now.getUTCDate() - daysAgo);
-  return dateOnly(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day)));
+  const day = Math.max(1, now.getDate() - daysAgo);
+  return dateOnly(new Date(now.getFullYear(), now.getMonth(), day));
 }
 
 function previousMonthDate(day: number): string {
   const now = new Date();
-  return dateOnly(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, day)));
+  return dateOnly(new Date(now.getFullYear(), now.getMonth() - 1, day));
 }
 
 function withoutId<T extends { id: string }>(value: T): Omit<T, 'id'> {

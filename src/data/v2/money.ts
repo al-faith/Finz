@@ -1,3 +1,4 @@
+import { localDateString } from '../../design/dates.ts';
 import { isOpeningBalanceCategory } from './defaults.ts';
 import type { Budget, Goal, Transaction, Wallet } from './models.ts';
 
@@ -158,7 +159,7 @@ export function summarizePeriod(transactions: readonly Transaction[], startDate:
 export function periodSummary(
   transactions: readonly Transaction[],
   truncated: boolean,
-  today = new Date().toISOString().slice(0, 10),
+  today = localDateString(),
 ): PeriodSummaryResult {
   const { startDate, endDate } = monthBounds(today);
   const summary = summarizePeriod(transactions, startDate, endDate);

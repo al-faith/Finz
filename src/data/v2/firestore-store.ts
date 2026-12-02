@@ -14,6 +14,7 @@ import {
   type WriteBatch,
 } from 'firebase/firestore';
 
+import { localDateString } from '../../design/dates.ts';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_WALLETS,
@@ -63,7 +64,7 @@ function nowIso(): string {
 }
 
 function todayDate(): string {
-  return nowIso().slice(0, 10);
+  return localDateString();
 }
 
 function withoutId<T extends { id: string }>(value: T): Omit<T, 'id'> {
