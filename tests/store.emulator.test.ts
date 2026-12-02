@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDoc, getDocs, updateDoc, writeBatch, type Firestore } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, type Firestore } from 'firebase/firestore';
 
 import { createFirestoreFinzDataStore, GoalHasBalanceError } from '../src/data/v2/firestore-store.ts';
 import { goalCollected, monthBounds, periodSummary } from '../src/data/v2/money.ts';
@@ -39,6 +39,41 @@ beforeEach(async () => {
 
 function storeFor(uid = ALICE) {
   return createFirestoreFinzDataStore(testEnv.authenticatedContext(uid).firestore());
+}
+
+const WALLET_FIXTURES = [
+  { id: 'wallet_cash', name: 'Dompet tunai', type: 'cash', color: '#8a6a9a', icon: 'wallet', sortOrder: 0 },
+  { id: 'wallet_bank', name: 'Rekening bank', type: 'bank', color: '#2f6f78', icon: 'bank', sortOrder: 1 },
+  { id: 'wallet_ewallet', name: 'E-wallet', type: 'ewallet', color: '#b08a5a', icon: 'phone', sortOrder: 2 },
+] as const;
+
+async function seedWalletFixtures(userId: string, timestamp = new Date().toISOString()): Promise<void> {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    for (const fixture of WALLET_FIXTURES) {
+      await setDoc(doc(database, 'users', userId, 'wallets', fixture.id), {
+        name: fixture.name,
+        type: fixture.type,
+        balance: 0,
+        currency: 'IDR',
+        color: fixture.color,
+        icon: fixture.icon,
+        archived: false,
+        sortOrder: fixture.sortOrder,
+        goalId: null,
+        deletedAt: null,
+        version: 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      });
+    }
+  });
+}
+
+async function bootstrapWithWallets(store: ReturnType<typeof storeFor>, uid = ALICE, displayName = 'Alice') {
+  const result = await store.ensureBootstrap(uid, displayName);
+  await seedWalletFixtures(uid);
+  return result;
 }
 
 function currentMonth(): string {
@@ -142,7 +177,7 @@ function goal(overrides: Partial<NewGoal> = {}): NewGoal {
   };
 }
 
-test('bootstrap baru membuat profil dan semua default dalam satu batch', async () => {
+test('bootstrap baru membuat profil dan 9 kategori tanpa dompet', async () => {
   const store = storeFor();
   const result = await store.ensureBootstrap(ALICE, 'Alice');
   assert.equal(result.kind, 'ready');
@@ -152,7 +187,7 @@ test('bootstrap baru membuat profil dan semua default dalam satu batch', async (
   assert.equal(result.profile.displayName, 'Alice');
   const wallets = await store.listWallets(ALICE);
   const categories = await store.listCategories(ALICE);
-  assert.deepEqual(wallets.map((item) => item.id).sort(), ['wallet_bank', 'wallet_cash', 'wallet_ewallet']);
+  assert.deepEqual(wallets, []);
   assert.deepEqual(categories.map((item) => item.id).sort(), [
     'category_bills',
     'category_entertainment',
@@ -164,7 +199,6 @@ test('bootstrap baru membuat profil dan semua default dalam satu batch', async (
     'category_transport',
     'saldo-awal',
   ]);
-  assert.equal(wallets.every((item) => item.balance === 0 && item.version === 1), true);
   assert.equal(categories.every((item) => item.version === 1), true);
 });
 
@@ -202,6 +236,7 @@ test('bootstrap profil aktif hanya membaca satu dokumen dan tetap idempoten', as
 test('bootstrap dengan wipe pending tidak membuat apa pun', async () => {
   const store = storeFor();
   await store.ensureBootstrap(ALICE, 'Alice');
+  await seedWalletFixtures(ALICE);
 
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const database = context.firestore();
@@ -223,7 +258,7 @@ test('bootstrap dengan wipe pending tidak membuat apa pun', async () => {
 
 test('pemasukan, pengeluaran, dan transfer mengubah saldo dompet secara atomik', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
 
   await store.createTransaction(ALICE, transaction({
     type: 'income',
@@ -252,7 +287,7 @@ test('pemasukan, pengeluaran, dan transfer mengubah saldo dompet secara atomik',
 
 test('edit, soft delete, dan restore transaksi mengikuti delta saldo', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
   const created = await store.createTransaction(ALICE, transaction({
     type: 'income',
     amount: 1_000_000,
@@ -275,7 +310,7 @@ test('edit, soft delete, dan restore transaksi mengikuti delta saldo', async () 
 
 test('goal membuat kantong savings, deposit, withdraw, dan menjaga saldo saat ditutup', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
   await store.createTransaction(ALICE, transaction({
     type: 'income',
     amount: 2_000_000,
@@ -326,7 +361,7 @@ test('goal membuat kantong savings, deposit, withdraw, dan menjaga saldo saat di
 
 test('hapus goal bersaldo ditolak tanpa perubahan', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
   await store.createTransaction(ALICE, transaction({
     type: 'income',
     amount: 1_000_000,
@@ -352,7 +387,7 @@ test('hapus goal bersaldo ditolak tanpa perubahan', async () => {
 
 test('status completed atau cancelled menutup kantong tanpa menghapus goal', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
 
   for (const status of ['completed', 'cancelled'] as const) {
     const created = await store.createGoal(ALICE, goal({ title: `Target ${status}` }));
@@ -374,7 +409,7 @@ test('status completed atau cancelled menutup kantong tanpa menghapus goal', asy
 
 test('recomputeBalances memperbaiki saldo dari transaksi aktif lewat admin', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
   await store.createTransaction(ALICE, transaction({
     type: 'income',
     amount: 1_000_000,
@@ -395,7 +430,7 @@ test('recomputeBalances memperbaiki saldo dari transaksi aktif lewat admin', asy
 
 test('dua client bersamaan memakai increment sehingga saldo tidak hilang', async () => {
   const first = storeFor();
-  await first.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(first);
   await first.createTransaction(ALICE, transaction({
     type: 'income',
     amount: 1_000_000,
@@ -415,8 +450,8 @@ test('dua client bersamaan memakai increment sehingga saldo tidak hilang', async
 test('listTransactions hanya berisi transaksi aktif milik pengguna', async () => {
   const alice = storeFor();
   const bob = storeFor(BOB);
-  await alice.ensureBootstrap(ALICE, 'Alice');
-  await bob.ensureBootstrap(BOB, 'Bob');
+  await bootstrapWithWallets(alice);
+  await bootstrapWithWallets(bob, BOB, 'Bob');
 
   const active = await alice.createTransaction(ALICE, transaction({ description: 'Aktif' }));
   const deleted = await alice.createTransaction(ALICE, transaction({ description: 'Terhapus' }));
@@ -431,8 +466,8 @@ test('listTransactions hanya berisi transaksi aktif milik pengguna', async () =>
 test('listMonthTransactions hanya bulan berjalan, aktif, milik sendiri, dan urut terbaru', async () => {
   const alice = storeFor();
   const bob = storeFor(BOB);
-  await alice.ensureBootstrap(ALICE, 'Alice');
-  await bob.ensureBootstrap(BOB, 'Bob');
+  await bootstrapWithWallets(alice);
+  await bootstrapWithWallets(bob, BOB, 'Bob');
 
   const { startDate, endDate } = monthBounds(today());
   const first = await alice.createTransaction(ALICE, transaction({ description: 'Hari pertama', date: startDate }));
@@ -452,7 +487,7 @@ test('listMonthTransactions hanya bulan berjalan, aktif, milik sendiri, dan urut
 
 test('listMonthTransactions mengembalikan maksimal 1000 dan menandai truncated', async () => {
   const store = storeFor();
-  await store.ensureBootstrap(ALICE, 'Alice');
+  await bootstrapWithWallets(store);
   const date = today();
 
   await seedTransactionDocuments(ALICE, 1000, date);

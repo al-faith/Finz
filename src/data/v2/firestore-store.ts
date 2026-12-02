@@ -17,10 +17,8 @@ import {
 import { localDateString } from '../../design/dates.ts';
 import {
   DEFAULT_CATEGORIES,
-  DEFAULT_WALLETS,
   OPENING_BALANCE_CATEGORY_ID,
   type DefaultCategory,
-  type DefaultWallet,
 } from './defaults.ts';
 import {
   canArchiveSavingsWallet,
@@ -40,7 +38,6 @@ import {
   categoryPath,
   profilePath,
   userCollectionPath,
-  walletPath,
   type BootstrapResult,
   type Budget,
   type Category,
@@ -89,11 +86,6 @@ function categoryPayload(category: DefaultCategory, timestamp: string): Omit<Cat
     createdAt: timestamp,
     updatedAt: timestamp,
   };
-}
-
-function walletPayload(wallet: DefaultWallet, timestamp: string): Omit<Wallet, 'id'> {
-  const { id: _id, ...rest } = wallet;
-  return { ...rest, createdAt: timestamp, updatedAt: timestamp };
 }
 
 function assertTransactionInput(input: Pick<Transaction, 'type' | 'amount' | 'walletId' | 'toWalletId' | 'categoryId'>): void {
@@ -240,7 +232,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       return { kind: 'ready', profile: existing, created: false };
     }
 
-    const operations = 1 + DEFAULT_CATEGORIES.length + DEFAULT_WALLETS.length;
+    const operations = 1 + DEFAULT_CATEGORIES.length;
     if (operations > MAX_BATCH_WRITES) {
       throw new Error(`Bootstrap membutuhkan ${operations} tulis, melebihi batas batch ${MAX_BATCH_WRITES}.`);
     }
@@ -260,9 +252,6 @@ export class FirestoreFinzDataStore implements FinzDataStore {
 
     for (const category of DEFAULT_CATEGORIES) {
       batch.set(doc(this.database, categoryPath(userId, category.id)), categoryPayload(category, timestamp));
-    }
-    for (const wallet of DEFAULT_WALLETS) {
-      batch.set(doc(this.database, walletPath(userId, wallet.id)), walletPayload(wallet, timestamp));
     }
 
     await batch.commit();

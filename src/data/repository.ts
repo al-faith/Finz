@@ -29,6 +29,7 @@ export interface Transaction {
   type: TransactionKind;
   amount: number;
   date: string;
+  isOpeningBalance?: boolean;
 }
 
 export interface Budget {
