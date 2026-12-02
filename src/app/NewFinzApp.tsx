@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { DEMO_SNAPSHOT } from '../data/demo-data';
-import { InMemoryFinanceRepository } from '../data/in-memory-repository';
+import { useEffect, useState } from 'react';
+import { createFinanceRepository } from '../data/create-repository';
+import type { FinanceRepository } from '../data/repository';
 import { CatatSheet } from '../components/CatatSheet';
 import { DesktopSidebar } from '../components/DesktopSidebar';
 import { MobileTabBar } from '../components/MobileTabBar';
@@ -15,12 +15,30 @@ import { getInitials } from '../design/format';
 import '../design/app.css';
 
 export default function NewFinzApp() {
-  const repository = useMemo(() => new InMemoryFinanceRepository(DEMO_SNAPSHOT), []);
+  const [repository, setRepository] = useState<FinanceRepository | null>(null);
+  const [repositoryError, setRepositoryError] = useState<string | null>(null);
   const snapshot = useFinanceSnapshot(repository);
   const { route, navigate } = useAppRoute();
   const [catatOpen, setCatatOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    createFinanceRepository().then(
+      (created) => {
+        if (active) setRepository(created);
+      },
+      (error: unknown) => {
+        if (active) {
+          setRepositoryError(error instanceof Error ? error.message : 'Data belum bisa dimuat.');
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -59,11 +77,20 @@ export default function NewFinzApp() {
     };
   }, [route]);
 
+  if (repositoryError) {
+    return (
+      <div className="fz-app fz-loading" data-theme={theme}>
+        <span className="fz-brand-mark">F</span>
+        <p>{repositoryError}</p>
+      </div>
+    );
+  }
+
   if (snapshot.status === 'loading') {
     return (
       <div className="fz-app fz-loading" data-theme={theme}>
         <span className="fz-brand-mark">F</span>
-        <p>Memuat data demo...</p>
+        <p>Memuat data...</p>
       </div>
     );
   }
@@ -77,7 +104,17 @@ export default function NewFinzApp() {
     );
   }
 
+  if (snapshot.status === 'wipe-pending') {
+    return (
+      <div className="fz-app fz-loading" data-theme={theme}>
+        <span className="fz-brand-mark">F</span>
+        <p>Penghapusan data belum selesai. Muat ulang setelah proses selesai.</p>
+      </div>
+    );
+  }
+
   const data = snapshot.data;
+  const mode = repository?.mode ?? 'demo';
   const initials = getInitials(data.profile.displayName);
   const openSettings = () => navigate('settings');
 
@@ -121,6 +158,7 @@ export default function NewFinzApp() {
           {route === 'settings' && (
             <SettingsScreen
               data={data}
+              mode={mode}
               theme={theme}
               onThemeChange={setTheme}
               onNavigate={navigate}

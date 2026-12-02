@@ -1,4 +1,4 @@
-import type { FinanceSnapshot } from '../data/repository';
+import type { FinanceRepositoryMode, FinanceSnapshot } from '../data/repository';
 import { getInitials } from '../design/format';
 import { Avatar } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -6,11 +6,13 @@ import type { AppRoute } from '../app/router';
 
 export function SettingsScreen({
   data,
+  mode,
   theme,
   onThemeChange,
   onNavigate,
 }: {
   data: FinanceSnapshot;
+  mode: FinanceRepositoryMode;
   theme: 'light' | 'dark';
   onThemeChange: (theme: 'light' | 'dark') => void;
   onNavigate: (route: AppRoute) => void;
@@ -22,7 +24,7 @@ export function SettingsScreen({
           <Icon name="back" size={20} />
         </button>
         <div>
-          <p className="fz-eyebrow">Mode demo</p>
+          <p className="fz-eyebrow">{mode === 'demo' ? 'Mode demo' : 'Mode cloud'}</p>
           <h1 className="fz-display">Pengaturan</h1>
         </div>
       </header>
@@ -31,7 +33,9 @@ export function SettingsScreen({
         <Avatar>{getInitials(data.profile.displayName)}</Avatar>
         <div>
           <strong>{data.profile.displayName}</strong>
-          <p className="fz-muted-small">Data demo lokal</p>
+          <p className="fz-muted-small">
+            {mode === 'demo' ? 'Data demo lokal' : 'Tersambung ke Firebase'}
+          </p>
         </div>
       </section>
 
@@ -51,7 +55,11 @@ export function SettingsScreen({
           <p className="fz-eyebrow">Data</p>
           <h2 className="fz-section-title">Penyimpanan</h2>
         </div>
-        <p className="fz-settings-copy">Mode demo: datamu belum disimpan di mana pun.</p>
+        <p className="fz-settings-copy">
+          {mode === 'demo'
+            ? 'Mode demo: datamu belum disimpan di mana pun.'
+            : 'Mode cloud: data dibaca langsung dari Firebase.'}
+        </p>
         <div className="fz-settings-list">
           <span><Icon name="shield" size={18} /> Keamanan akun</span>
           <span><Icon name="download" size={18} /> Ekspor data</span>

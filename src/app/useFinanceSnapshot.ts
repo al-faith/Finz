@@ -1,20 +1,31 @@
 import { useEffect, useState } from 'react';
-import type { FinanceRepository, FinanceSnapshot } from '../data/repository';
+import type { FinanceRepository, FinanceState } from '../data/repository';
 
-type SnapshotState =
-  | { status: 'loading' }
-  | { status: 'ready'; data: FinanceSnapshot }
-  | { status: 'error'; message: string };
-
-export function useFinanceSnapshot(repository: FinanceRepository): SnapshotState {
-  const [state, setState] = useState<SnapshotState>({ status: 'loading' });
+export function useFinanceSnapshot(repository: FinanceRepository | null): FinanceState {
+  const [state, setState] = useState<FinanceState>({ status: 'loading' });
 
   useEffect(() => {
+    if (!repository) {
+      setState({ status: 'loading' });
+      return;
+    }
+
     let active = true;
     setState({ status: 'loading' });
+
+    if (repository.watch) {
+      const stop = repository.watch((next) => {
+        if (active) setState(next);
+      });
+      return () => {
+        active = false;
+        stop();
+      };
+    }
+
     repository.loadSnapshot().then(
       (data) => {
-        if (active) setState({ status: 'ready', data });
+        if (active) setState({ status: 'ready', data, monthTruncated: false });
       },
       () => {
         if (active) setState({ status: 'error', message: 'Data demo belum bisa dimuat.' });
