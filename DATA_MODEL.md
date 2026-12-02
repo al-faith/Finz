@@ -287,20 +287,18 @@ Selama penanda terisi, `ai_action_log` boleh dihapus sebelum kedaluwarsa dan apl
 
 ## Index
 
-`firestore.indexes.json` memakai nama `collectionGroup` subkoleksi tanpa prefix `userId`:
+`firestore.indexes.json` hanya berisi indeks komposit yang benar-benar dipakai query terdaftar:
 
-- `transactions` per tanggal
-- `transactions` per dompet dan tanggal
-- `transactions` per kategori dan tanggal
-- `budgets` per kategori
-- `goals` per status
-- `recurring_rules` aktif dan jadwal
-- `debts` per status dan jatuh tempo
-- `ai_memory` per jenis
-- `ai_action_log` per waktu
-- `chat_logs` per waktu
+- `transactions(deletedAt ASC, date DESC)` untuk `transactionsByMonth`, `listTransactions`, dan `listMonthTransactions` (kesetaraan `deletedAt` + rentang/urut `date`).
 
-Query berjalan di dalam subkoleksi satu user (`users/{uid}/...`), jadi tidak perlu field `userId` di index maupun filter query.
+Query lain memakai indeks satu-field otomatis. `wallets(deletedAt, goalId)` tidak perlu dideklarasikan karena kedua filternya kesetaraan; dokumentasi Firestore menyatakan query dengan beberapa filter kesetaraan dilayani penggabungan indeks otomatis ("Cloud Firestore can merge the indexes for simple equality filters"). Indeks berikut sengaja BELUM ditambahkan dan baru boleh ditambahkan saat query-nya benar-benar dibuat, beserta pembaruan `store-queries.ts` dan tes penjaganya:
+
+- `transactions(walletId, date)`
+- `transactions(categoryId, date)`
+- `recurring_rules(active, nextRunAt)`
+- `debts(status, dueDate)`
+
+Emulator Firestore TIDAK memvalidasi `firestore.indexes.json`, jadi `tests/store-queries.test.ts` adalah penjaga sebelum deploy: menolak indeks kurang dari dua field, indeks duplikat, dan indeks yang tidak dipakai query terdaftar. Query berjalan di dalam subkoleksi satu user (`users/{uid}/...`), jadi tidak perlu field `userId` di indeks maupun filter query.
 
 ## Perhitungan
 
