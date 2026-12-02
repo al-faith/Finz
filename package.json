@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build",
-    "test": "node --test tests/money.test.ts tests/model-rules-drift.test.ts tests/savings-demo.test.ts tests/savings-no-history.test.ts tests/app-format.test.ts tests/env-dates.test.ts tests/cloud-mapper.test.ts tests/create-repository.test.ts tests/no-client-llm.test.ts tests/store-queries.test.ts tests/write-validation.test.ts",
+    "test": "node --test tests/money.test.ts tests/model-rules-drift.test.ts tests/savings-demo.test.ts tests/savings-no-history.test.ts tests/app-format.test.ts tests/env-dates.test.ts tests/cloud-mapper.test.ts tests/create-repository.test.ts tests/no-client-llm.test.ts tests/store-queries.test.ts tests/write-validation.test.ts tests/ui-period-summary.test.ts",
     "test:rules": "firebase emulators:exec --only firestore \"node --test tests/firestore.rules.test.ts\"",
     "test:store": "firebase emulators:exec --only firestore \"node --test tests/store.emulator.test.ts\"",
     "test:all": "pnpm test && pnpm test:rules && pnpm test:store",

@@ -1,6 +1,6 @@
 import { localDateString } from '../../design/dates.ts';
 import { isOpeningBalanceCategory } from './defaults.ts';
-import type { Budget, Goal, Transaction, Wallet } from './models.ts';
+import type { Budget, Goal, Transaction, TransactionType, Wallet } from './models.ts';
 
 export interface PeriodSummary {
   income: number;
@@ -14,8 +14,30 @@ export interface PeriodSummaryResult {
   income: number;
   expense: number;
   cashFlow: number;
+  savingsRate: number;
   averageDailyExpense: number;
   complete: boolean;
+}
+
+export interface PeriodTransaction {
+  type: TransactionType;
+  amount: number;
+  date: string;
+  categoryId?: string | null;
+  isOpeningBalance?: boolean;
+  deletedAt?: string | null;
+}
+
+export function isOpeningBalanceTransaction(
+  transaction: Pick<PeriodTransaction, 'categoryId' | 'isOpeningBalance'>,
+): boolean {
+  return transaction.isOpeningBalance === true || isOpeningBalanceCategory(transaction.categoryId);
+}
+
+export function isCashflowTransaction(
+  transaction: Pick<PeriodTransaction, 'categoryId' | 'isOpeningBalance'>,
+): boolean {
+  return !isOpeningBalanceTransaction(transaction);
 }
 
 export interface WalletDelta {
@@ -134,7 +156,7 @@ export function canArchiveSavingsWallet(wallet: Wallet): boolean {
   return wallet.type !== 'savings' || wallet.deletedAt != null || wallet.balance === 0;
 }
 
-export function summarizePeriod(transactions: readonly Transaction[], startDate: string, endDate: string): PeriodSummary {
+export function summarizePeriod(transactions: readonly PeriodTransaction[], startDate: string, endDate: string): PeriodSummary {
   let income = 0;
   let expense = 0;
   let transferIn = 0;
@@ -142,7 +164,7 @@ export function summarizePeriod(transactions: readonly Transaction[], startDate:
 
   for (const transaction of transactions) {
     if (transaction.deletedAt != null) continue;
-    if (isOpeningBalanceCategory(transaction.categoryId)) continue;
+    if (isOpeningBalanceTransaction(transaction)) continue;
     if (transaction.date < startDate || transaction.date > endDate) continue;
     if (transaction.type === 'income') income += transaction.amount;
     if (transaction.type === 'expense') expense += transaction.amount;
@@ -157,7 +179,7 @@ export function summarizePeriod(transactions: readonly Transaction[], startDate:
 }
 
 export function periodSummary(
-  transactions: readonly Transaction[],
+  transactions: readonly PeriodTransaction[],
   truncated: boolean,
   today = localDateString(),
 ): PeriodSummaryResult {
@@ -167,6 +189,7 @@ export function periodSummary(
     income: summary.income,
     expense: summary.expense,
     cashFlow: summary.income - summary.expense,
+    savingsRate: summary.savingsRate,
     averageDailyExpense: Math.round(summary.expense / elapsedDaysInMonth(today)),
     complete: !truncated,
   };

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FinanceSnapshot, Transaction } from '../data/repository';
+import { isCashflowTransaction, periodSummary } from '../data/v2/money.ts';
 import { formatMoney, getInitials } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
@@ -27,17 +28,10 @@ export function TransactionsScreen({
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<Transaction | null>(null);
-  const month = data.today.slice(0, 7);
-  const monthTransactions = data.transactions.filter((item) => item.date.startsWith(month));
-  const income = monthTransactions
-    .filter((item) => item.type === 'income' && !item.isOpeningBalance)
-    .reduce((total, item) => total + item.amount, 0);
-  const expense = monthTransactions
-    .filter((item) => item.type === 'expense' && !item.isOpeningBalance)
-    .reduce((total, item) => total + item.amount, 0);
+  const { income, expense } = periodSummary(data.transactions, false, data.today);
   const filtered = filter === 'all'
     ? data.transactions
-    : data.transactions.filter((item) => item.type === filter && !(filter === 'income' && item.isOpeningBalance));
+    : data.transactions.filter((item) => item.type === filter && isCashflowTransaction(item));
 
   return (
     <div className="fz-screen">

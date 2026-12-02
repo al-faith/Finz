@@ -1,4 +1,5 @@
 import type { FinanceSnapshot } from '../data/repository';
+import { periodSummary } from '../data/v2/money.ts';
 import { getGreeting, getInitials, formatMoney } from '../design/format';
 import { summarizeSavings } from '../domain/savings';
 import { PageHeader } from '../components/PageHeader';
@@ -80,12 +81,10 @@ export function HomeScreen({
     );
   }
 
-  const month = data.today.slice(0, 7);
-  const monthTransactions = data.transactions.filter((item) => item.date.startsWith(month));
-  const income = monthTransactions.filter((item) => item.type === 'income').reduce((total, item) => total + item.amount, 0);
-  const expense = monthTransactions.filter((item) => item.type === 'expense').reduce((total, item) => total + item.amount, 0);
+  const { income, expense } = periodSummary(data.transactions, false, data.today);
   const balance = data.wallets.reduce((total, wallet) => total + wallet.balance, 0);
   const savings = summarizeSavings(data.savingsGoals, data.today);
+  const hasSavingsTargets = savings.activeCount > 0;
   const budget = data.budgets[0];
   const budgetProgress = budget ? Math.min(100, Math.round((budget.spent / budget.limit) * 100)) : 0;
   const recent = data.transactions.slice(0, 4);
@@ -108,7 +107,9 @@ export function HomeScreen({
         </div>
         <div className="fz-card-figure">
           <p className="fz-card-amount">{formatMoney(balance)}</p>
-          <span className="fz-card-support">Di tabungan {formatMoney(savings.totalCollected)}</span>
+          {hasSavingsTargets && savings.totalCollected > 0 && (
+            <span className="fz-card-support">Di tabungan {formatMoney(savings.totalCollected)}</span>
+          )}
         </div>
         <div className="fz-card-bottom fz-balance-foot">
           <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong>{formatMoney(income)}</strong></span>
@@ -174,16 +175,28 @@ export function HomeScreen({
           >
             <div className="fz-card-top">
               <span className="fz-card-label">Tabungan</span>
-              <span className="fz-percent-pill">{savings.progress}%</span>
+              {hasSavingsTargets && <span className="fz-percent-pill">{savings.progress}%</span>}
             </div>
-            <h2 className="fz-card-title">{savings.activeCount} target aktif</h2>
-            <div className="fz-card-figure">
-              <p className="fz-card-amount">{formatMoney(savings.totalCollected)}</p>
-              <span className="fz-card-support">dari {formatMoney(savings.totalTarget)}</span>
-            </div>
-            <Progress value={savings.progress} label={`Tabungan ${savings.progress}%`} />
+            {hasSavingsTargets ? (
+              <>
+                <h2 className="fz-card-title">{savings.activeCount} target aktif</h2>
+                <div className="fz-card-figure">
+                  <p className="fz-card-amount">{formatMoney(savings.totalCollected)}</p>
+                  <span className="fz-card-support">dari {formatMoney(savings.totalTarget)}</span>
+                </div>
+                <Progress value={savings.progress} label={`Tabungan ${savings.progress}%`} />
+              </>
+            ) : (
+              <>
+                <h2 className="fz-card-title">Belum ada target</h2>
+                <p className="fz-card-support">Tentukan tujuan dan mulai sisihkan.</p>
+              </>
+            )}
             <div className="fz-card-bottom">
-              <span className="fz-card-link">Buka rencana tabungan <Icon name="chevron-right" size={16} /></span>
+              <span className="fz-card-link">
+                {hasSavingsTargets ? 'Buka rencana tabungan' : 'Buat target pertama'}
+                <Icon name="chevron-right" size={16} />
+              </span>
             </div>
           </a>
         </aside>
