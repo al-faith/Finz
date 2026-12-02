@@ -351,6 +351,18 @@ Keputusan: kunci goal yang masih punya kantong aktif. Goal tidak boleh dihapus, 
 
 Karena rules tidak memeriksa saldo maupun keberadaan `goalId`, aturan ini ditegakkan oleh fungsi murni `canCloseGoal(goal, wallets)` dan `canArchiveSavingsWallet(wallet)`. Semua jalur hapus/batal/selesai goal dan soft-delete/arsip kantong WAJIB memakai fungsi tersebut.
 
+## Jalur Baca Cloud (D3b-1)
+
+D3b-1 menghubungkan layar ke data Firestore secara read-only. Belum ada onboarding dompet pertama dan belum ada mutasi transaksi/goal dari UI cloud.
+
+- `ensureBootstrap` membuat profil + 9 kategori tanpa dompet bawaan. Dompet pertama akan dibuat lewat checklist onboarding D3b-2.
+- `CloudRepository` memakai satu state bersama `loading | ready | error | wipe-pending` dan satu set listener: profil, wallets, categories, budgets, goals, serta transaksi bulan berjalan. Dua subscriber berbagi listener yang sama; unsubscribe terakhir mematikan semuanya.
+- Transaksi bulan berjalan dibaca dengan query `deletedAt == null` + rentang `date` + `orderBy(date, 'desc')` + `limit(1001)`. Hasil dipotong ke 1000 dan `monthTruncated = true` bila ada 1001 dokumen. Saat bulan berganti dan dokumen kembali terlihat, listener transaksi dipasang ulang.
+- `cloud-mapper.ts` adalah mapper murni ke `FinanceSnapshot`: `credit` dan `investment` menjadi `kind: 'Bank'`; `savings`, arsip, dan dokumen terhapus tidak masuk daftar dompet; kategori `saldo-awal` disembunyikan; transaksi saldo awal ditandai `isOpeningBalance`; budget tanpa kategori menjadi `Tanpa kategori`; profil tanpa nama menjadi `Sahabat`; goal tanpa tenggat menjadi string kosong.
+- `createFinanceRepository` mengembalikan repository demo in-memory bila konfigurasi Firebase tidak lengkap. Bila lengkap, ia membuat sesi anonim, memakai cache Firestore persisten dengan fallback `memoryLocalCache()`, menghubungkan emulator bila diminta, lalu membuat `CloudRepository`. Kegagalan login anonim dilempar sebagai `CloudLoginError`. Firebase hanya dimuat lewat dynamic import setelah konfigurasi tersedia.
+- Temuan yang belum diperbaiki: mapper mengisi `monthlyHabit: 0`, sedangkan `calculateSavingsGoal` menolak nilai <= 0. Goal cloud yang sudah ada berisiko membuat `HomeScreen`/`SavingsScreen` gagal sampai D3c menambahkan data kebiasaan setoran.
+- `HomeScreen` tidak crash untuk data cloud kosong (tanpa dompet/transaksi/budget/goal): saldo 0, daftar kosong, kartu budget dan tabungan tidak dirender, dan `summarizeSavings([])` menghasilkan nol. Belum ada pesan empty state khusus; ini dibiarkan untuk keputusan desain berikutnya.
+
 ## Security Rules
 
 - Semua akses harus login. Kepemilikan ditentukan path: `owns(uid)`.
