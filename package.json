@@ -11,6 +11,7 @@
     "test:rules": "firebase emulators:exec --only firestore \"node --test tests/firestore.rules.test.ts\"",
     "test:store": "firebase emulators:exec --only firestore \"node --test tests/store.emulator.test.ts\"",
     "test:all": "pnpm test && pnpm test:rules && pnpm test:store",
+    "verify": "node scripts/verify.mjs",
     "emulators": "firebase emulators:start --only auth,firestore",
     "seed": "node --env-file=.env.local scripts/seed-demo.ts",
     "preview": "vite preview"
