@@ -92,3 +92,14 @@ Email + Google, dengan pemulihan akun dan multi-device. Anonymous auth hanya pin
 - Jangan membuka browser otomatis atau menjalankan perintah yang menggantung. Cukup beri URL dan perintah untuk user.
 - Jangan mengubah CLAUDE.md. Perbarui PROGRESS.md setiap selesai tugas.
 - TypeScript strict, kode modular, tulis test untuk logika uang dan tool AI.
+
+
+
+## Protokol relay (wajib)
+- Folder relay/ adalah saluran komunikasi dengan penasihat (Claude di chat terpisah yang TIDAK bisa membaca repo). Isinya tidak di-commit (masuk .gitignore).
+- Tugas dari penasihat ada di relay/TASK.md. Saat user berkata "Kerjakan relay/TASK.md": baca berkas itu utuh dari disk, kerjakan persis, jangan menambah ruang lingkup. Sebelum mulai, pindahkan TASK.md dan REPORT.md lama ke relay/archive/ dengan awalan nomor urut (jangan hapus).
+- Hasil ditulis ke relay/REPORT.md, maksimal sekitar 25 KB. Keluaran mentah yang panjang disimpan di relay/logs/ dan cukup disebut nama berkasnya.
+- Sebelum menulis laporan, jalankan pnpm verify. relay/VERIFY.md dihasilkan skrip, bukan ditulis tangan; salin ringkasannya apa adanya dan jangan mengubah angkanya.
+- Format REPORT.md: "# REPORT <ID tugas>", lalu "Status: SELESAI | SEBAGIAN | TERHAMBAT", lalu bagian: Commit (hash dan pesan); Berkas yang berubah (git diff --stat); Verifikasi (isi VERIFY.md); Bukti yang diminta TASK (kutipan kode atau keluaran persis, bukan ringkasan); Menyimpang dari TASK (apa dan kenapa); Pertanyaan untuk user; Yang TIDAK saya verifikasi.
+- Jangan menaruh isi .env*, kunci, token, atau data pribadi di relay/. Jangan membaca .env.local.
+- Jangan menulis "selesai" untuk bagian yang tidak punya bukti di VERIFY.md atau di bagian Bukti.
