@@ -1,0 +1,254 @@
+#!/usr/bin/env node
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const RELAY_LOGS = path.join(ROOT, 'relay', 'logs');
+const DIST = path.join(ROOT, 'dist-smoke');
+const PORT = 4173;
+const HOST = '127.0.0.1';
+const BASE_URL = `http://${HOST}:${PORT}`;
+const VITE_BIN = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  path.join(process.env.LOCALAPPDATA ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+].filter(Boolean);
+
+const DEMO_ENV = {
+  ...process.env,
+  VITE_FIREBASE_API_KEY: '',
+  VITE_FIREBASE_AUTH_DOMAIN: '',
+  VITE_FIREBASE_PROJECT_ID: '',
+  VITE_FIREBASE_APP_ID: '',
+  VITE_FIREBASE_STORAGE_BUCKET: '',
+  VITE_FIREBASE_MESSAGING_SENDER_ID: '',
+  VITE_USE_FIREBASE_EMULATOR: 'false',
+  NO_COLOR: '1',
+  FORCE_COLOR: '0',
+};
+
+const results = [];
+const networkLog = [];
+
+function record(viewport, assertion, pass, detail = '') {
+  results.push({ viewport, assertion, pass, detail });
+  console.log(`${pass ? 'LULUS' : 'GAGAL'} | ${viewport} | ${assertion}${detail ? ` | ${detail}` : ''}`);
+}
+
+function run(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: ROOT, ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    child.stdout?.on('data', (chunk) => chunks.push(chunk));
+    child.stderr?.on('data', (chunk) => chunks.push(chunk));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (code === 0) resolve(text);
+      else reject(new Error(`${command} ${args.join(' ')} keluar ${code}\n${text}`));
+    });
+  });
+}
+
+function killTree(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === 'win32' && child.pid) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return;
+  }
+  try {
+    child.kill('SIGKILL');
+  } catch {
+    // Proses sudah berhenti.
+  }
+}
+
+async function removeGoogleFonts() {
+  const indexFile = path.join(DIST, 'index.html');
+  const html = await readFile(indexFile, 'utf8');
+  const withoutFonts = html
+    .replace(/<link[^>]*fonts\.googleapis\.com[^>]*>\s*/gi, '')
+    .replace(/<link[^>]*fonts\.gstatic\.com[^>]*>\s*/gi, '');
+  await writeFile(indexFile, withoutFonts, 'utf8');
+
+  const assetsDir = path.join(DIST, 'assets');
+  const files = await readdir(assetsDir);
+  for (const file of files.filter((name) => name.endsWith('.css'))) {
+    const filePath = path.join(assetsDir, file);
+    const css = await readFile(filePath, 'utf8');
+    const cleaned = css.replace(/@import\s+(?:url\(\s*)?(["'])https:\/\/fonts\.googleapis\.com[^"']*\1\s*\)?\s*;?/gi, '');
+    if (cleaned !== css) await writeFile(filePath, cleaned, 'utf8');
+  }
+}
+
+async function waitForServer(deadlineMs = 60_000) {
+  const start = Date.now();
+  while (Date.now() - start < deadlineMs) {
+    try {
+      const response = await fetch(`${BASE_URL}/app`, { signal: AbortSignal.timeout(2000) });
+      if (response.ok || response.status === 404) return;
+    } catch {
+      // server belum siap
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error('server pratinjau tidak siap dalam 60 detik');
+}
+
+function chromePath() {
+  const found = CHROME_CANDIDATES.find((candidate) => {
+    try {
+      return spawnSync(candidate, ['--version'], { stdio: 'ignore' }).status === 0;
+    } catch {
+      return false;
+    }
+  });
+  if (!found) throw new Error('Chrome sistem tidak ditemukan');
+  return found;
+}
+
+async function hasNoOverflow(page) {
+  return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+}
+
+async function clickTab(page, label) {
+  const sidebar = page.locator('.fz-sidebar-nav');
+  if (await sidebar.isVisible()) {
+    await sidebar.getByRole('button', { name: label, exact: true }).click();
+    return;
+  }
+  const nav = page.locator('.fz-mobile-nav');
+  if ((await nav.getAttribute('data-state')) !== 'expanded') {
+    await page.locator('.fz-nav-trigger').click();
+  }
+  await page.locator('.fz-nav-capsule').getByRole('button', { name: label, exact: true }).click();
+}
+
+async function runViewport(browser, width, height) {
+  const label = `${width}x${height}`;
+  const page = await browser.newPage({ viewport: { width, height } });
+  const pageErrors = [];
+  const consoleErrors = [];
+  const requests = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('request', (request) => {
+    requests.push(request.url());
+    networkLog.push(`${label} ${request.url()}`);
+  });
+
+  try {
+    await page.goto(`${BASE_URL}/app`, { waitUntil: 'networkidle' });
+    await page.getByText(/Halo,/).first().waitFor({ timeout: 15_000 });
+    record(label, 'sapaan terlihat', true);
+    record(label, 'tanpa pageerror', pageErrors.length === 0, pageErrors.join(' | '));
+    record(label, 'tanpa console.error', consoleErrors.length === 0, consoleErrors.join(' | '));
+    record(label, 'tanpa overflow horizontal Beranda', await hasNoOverflow(page));
+
+    if (width < 900) {
+      const scrollInfo = await page.evaluate(() => {
+        const shell = document.querySelector('.fz-shell');
+        const target = shell ?? document.scrollingElement ?? document.documentElement;
+        target.scrollTop = target.scrollHeight;
+        target.dispatchEvent(new Event('scroll', { bubbles: true }));
+        return { scrollTop: target.scrollTop, scrollHeight: target.scrollHeight, clientHeight: target.clientHeight };
+      });
+      await page.waitForTimeout(400);
+      if (scrollInfo.scrollTop === 0) {
+        await page.mouse.move(width / 2, height / 2);
+        await page.mouse.wheel(0, 1200);
+        await page.waitForTimeout(400);
+      }
+      const collapsed = await page.locator('.fz-mobile-nav').getAttribute('data-state');
+      record(
+        label,
+        'navigasi melipat saat scroll bawah',
+        collapsed === 'collapsed',
+        `state=${collapsed}, scrollTop=${scrollInfo.scrollTop}, scrollHeight=${scrollInfo.scrollHeight}, clientHeight=${scrollInfo.clientHeight}`,
+      );
+      if (collapsed === 'collapsed') {
+        await page.locator('.fz-nav-trigger').click();
+        await page.waitForTimeout(150);
+      }
+      const expanded = await page.locator('.fz-mobile-nav').getAttribute('data-state');
+      record(label, 'navigasi terbuka lewat lingkaran', expanded === 'expanded', `state=${expanded}`);
+    }
+
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-beranda.png`) });
+
+    await clickTab(page, 'Beranda');
+    await page.waitForTimeout(250);
+
+    await clickTab(page, 'Transaksi');
+    await page.locator('.fz-history-summary').waitFor({ timeout: 15_000 });
+    record(label, 'Transaksi menampilkan kartu ringkasan', true);
+    const chartCount = await page.locator('.fz-history-chart svg').count();
+    record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
+    record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-transaksi.png`) });
+
+    await clickTab(page, 'Sen');
+    await page.waitForTimeout(250);
+    record(label, 'tanpa overflow horizontal Sen', await hasNoOverflow(page));
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sen.png`) });
+
+    await clickTab(page, 'Tabungan');
+    await page.waitForTimeout(250);
+    record(label, 'tanpa overflow horizontal Tabungan', await hasNoOverflow(page));
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-tabungan.png`) });
+
+    record(label, 'tanpa pageerror setelah semua tab', pageErrors.length === 0, pageErrors.join(' | '));
+    record(label, 'tanpa console.error setelah semua tab', consoleErrors.length === 0, consoleErrors.join(' | '));
+
+    const external = requests.filter((url) => /googleapis\.com|firebaseio\.com/i.test(url));
+    record(label, 'tanpa permintaan googleapis/firebaseio', external.length === 0, external.join(' | '));
+  } finally {
+    await writeFile(path.join(RELAY_LOGS, `smoke-network-${label}.txt`), `${requests.join('\n')}\n`, 'utf8');
+    await page.close();
+  }
+}
+
+await mkdir(RELAY_LOGS, { recursive: true });
+console.log('build mode demo (dist-smoke) ...');
+await run(process.execPath, [VITE_BIN, 'build', '--outDir', 'dist-smoke'], { env: DEMO_ENV });
+await removeGoogleFonts();
+
+const preview = spawn(process.execPath, [VITE_BIN, 'preview', '--outDir', 'dist-smoke', '--host', HOST, '--port', String(PORT), '--strictPort'], {
+  cwd: ROOT,
+  env: DEMO_ENV,
+  stdio: ['ignore', 'pipe', 'pipe'],
+  windowsHide: true,
+});
+
+let browser;
+try {
+  await waitForServer();
+  browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  await runViewport(browser, 390, 844);
+  await runViewport(browser, 1280, 800);
+} finally {
+  if (browser) await browser.close();
+  killTree(preview);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await writeFile(path.join(RELAY_LOGS, 'smoke-network-all.txt'), `${networkLog.join('\n')}\n`, 'utf8');
+}
+
+const passed = results.filter((result) => result.pass).length;
+console.log('\n| Viewport | Asersi | Status | Detail |');
+console.log('|---|---|---|---|');
+for (const result of results) {
+  console.log(`| ${result.viewport} | ${result.assertion} | ${result.pass ? 'LULUS' : 'GAGAL'} | ${result.detail.replace(/\|/g, '\\|')} |`);
+}
+console.log(`\n${passed}/${results.length} asersi lulus`);
+
+if (passed !== results.length) {
+  process.exitCode = 1;
+}
