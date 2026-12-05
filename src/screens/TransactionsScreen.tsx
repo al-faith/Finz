@@ -1,19 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FinanceSnapshot, MonthTransactions, Transaction } from '../data/repository';
 import {
   buildMonthReport,
+  bucketize,
+  buildPeriodReport,
   compareMonths,
+  monthsInRange,
+  resolvePeriod,
   thriftStatus,
   type HistoryItem,
+  type PeriodMode,
   type ThriftStatus,
 } from '../domain/history';
-import { lastMonths, localDateString, monthLabel, shiftMonth } from '../design/dates';
+import { ID_MONTHS, monthLabel, shiftDate, shiftMonth } from '../design/dates';
 import { amountFontClass, formatMoney, getInitials } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
 import { TransactionDetailSheet } from '../components/TransactionDetailSheet';
 import { Sheet } from '../components/Sheet';
-import { CategoryBars, DailyExpenseChart, MonthlyBars, type MonthChartPoint } from '../components/HistoryCharts';
+import { CategoryBars, DailyExpenseChart, PeriodBars } from '../components/HistoryCharts';
+import { DatePicker } from '../components/DatePicker';
 import { Icon, type IconName } from '../components/Icon';
 import { Grid, Row, Stack } from '../components/layout';
 import '../design/history.css';
@@ -27,13 +33,22 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'transfer', label: 'Transfer' },
 ];
 
+const PERIOD_MODES: Array<{ id: PeriodMode; label: string }> = [
+  { id: 'bulan', label: 'Bulan' },
+  { id: '7-hari', label: '7 hari' },
+  { id: '30-hari', label: '30 hari' },
+  { id: 'tahun', label: 'Tahun' },
+  { id: 'kustom', label: 'Kustom' },
+];
+
 const PAGE_SIZE = 50;
+const MAX_CUSTOM_DAYS = 366;
 
 const STATUS_META: Record<ThriftStatus, { label: string; icon: IconName; copy: string }> = {
   hemat: {
     label: 'Hemat',
     icon: 'check',
-    copy: 'Kamu menyisihkan minimal 20% pemasukan bulan ini.',
+    copy: 'Kamu menyisihkan minimal 20% pemasukan di periode ini.',
   },
   seimbang: {
     label: 'Seimbang',
@@ -43,12 +58,12 @@ const STATUS_META: Record<ThriftStatus, { label: string; icon: IconName; copy: s
   boros: {
     label: 'Boros',
     icon: 'arrow-up',
-    copy: 'Pengeluaran bulan ini lebih besar dari pemasukan.',
+    copy: 'Pengeluaran periode ini lebih besar dari pemasukan.',
   },
   'belum-cukup-data': {
     label: 'Belum cukup data',
     icon: 'help',
-    copy: 'Belum ada pemasukan yang bisa dihitung bulan ini.',
+    copy: 'Belum ada pemasukan yang bisa dihitung di periode ini.',
   },
 };
 
@@ -68,9 +83,8 @@ function comparisonIcon(change: number | null): IconName {
 
 function dayLabel(date: string, today: string): string {
   if (date === today) return 'Hari ini';
-  const yesterday = new Date(`${today}T00:00:00`);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (date === localDateString(yesterday)) return 'Kemarin';
+  const yesterday = shiftDate(today, -1);
+  if (date === yesterday) return 'Kemarin';
   return new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -85,36 +99,120 @@ function matchesFilter(item: Transaction, filter: Filter): boolean {
   return item.type === filter;
 }
 
+function monthValue(year: number, index: number): string {
+  return `${year}-${String(index + 1).padStart(2, '0')}`;
+}
+
 export function TransactionsScreen({
   data,
-  currentTruncated,
   loadMonth,
+  loadRange,
   onCatat,
   onSettings,
   onDeleteTransaction,
 }: {
   data: FinanceSnapshot;
-  currentTruncated: boolean;
   loadMonth?: (month: string) => Promise<MonthTransactions>;
+  loadRange?: (from: string, to: string) => Promise<MonthTransactions>;
   onCatat: () => void;
   onSettings: () => void;
   onDeleteTransaction?: (id: string) => void;
 }) {
-  const currentMonth = data.today.slice(0, 7);
-  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
-  const [entries, setEntries] = useState<Record<string, MonthTransactions>>({});
-  const [failed, setFailed] = useState<Record<string, boolean>>({});
-  const [loading, setLoading] = useState<Record<string, boolean>>({});
+  const today = data.today;
+  const currentMonth = today.slice(0, 7);
+  const currentYear = Number(today.slice(0, 4));
+  const [mode, setMode] = useState<PeriodMode>('bulan');
+  const [monthAnchor, setMonthAnchor] = useState(currentMonth);
+  const [yearAnchor, setYearAnchor] = useState(currentYear);
+  const [customFrom, setCustomFrom] = useState(shiftDate(today, -29));
+  const [customTo, setCustomTo] = useState(today);
   const [monthSheetOpen, setMonthSheetOpen] = useState(false);
+  const [sheetYear, setSheetYear] = useState(currentYear);
   const [filter, setFilter] = useState<Filter>('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
-  const inFlight = useRef(new Set<string>());
+  const [activeBucketKey, setActiveBucketKey] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const currentEntry = useMemo<MonthTransactions>(
-    () => ({ items: data.transactions, truncated: currentTruncated }),
-    [data.transactions, currentTruncated],
+  const [range, setRange] = useState<{ from: string; to: string; entry: MonthTransactions } | null>(null);
+  const [rangeStatus, setRangeStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [previous, setPrevious] = useState<{ month: string; entry: MonthTransactions } | null>(null);
+  const [previousFailed, setPreviousFailed] = useState(false);
+
+  const period = useMemo(
+    () => resolvePeriod(mode, {
+      month: monthAnchor,
+      year: yearAnchor,
+      from: customFrom,
+      to: customTo,
+    }, today),
+    [mode, monthAnchor, yearAnchor, customFrom, customTo, today],
   );
+
+  useEffect(() => {
+    setMonthAnchor(currentMonth);
+    setYearAnchor(currentYear);
+    setCustomFrom(shiftDate(today, -29));
+    setCustomTo(today);
+  }, [currentMonth, currentYear, today]);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+    setFilter('all');
+    setActiveBucketKey(null);
+  }, [period.from, period.to]);
+
+  useEffect(() => {
+    let active = true;
+    setRangeStatus('loading');
+    const load = loadRange
+      ? loadRange(period.from, period.to)
+      : loadMonth
+        ? Promise.all(monthsInRange(period.from, period.to).map((month) => loadMonth(month)))
+          .then((entries) => ({
+            items: entries
+              .flatMap((entry) => entry.items)
+              .filter((item) => item.date >= period.from && item.date <= period.to),
+            truncated: entries.some((entry) => entry.truncated),
+          }))
+        : Promise.resolve({ items: [], truncated: false });
+
+    load
+      .then((entry) => {
+        if (!active) return;
+        setRange({ from: period.from, to: period.to, entry });
+        setRangeStatus('ready');
+      })
+      .catch(() => {
+        if (!active) return;
+        setRange(null);
+        setRangeStatus('error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loadMonth, loadRange, period.from, period.to, reloadKey]);
+
+  const previousMonth = period.mode === 'bulan' ? shiftMonth(period.from.slice(0, 7), -1) : null;
+
+  useEffect(() => {
+    setPrevious(null);
+    setPreviousFailed(false);
+    if (!previousMonth || !loadMonth) return;
+    let active = true;
+    loadMonth(previousMonth)
+      .then((entry) => {
+        if (active) setPrevious({ month: previousMonth, entry });
+      })
+      .catch(() => {
+        if (active) setPreviousFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [previousMonth, loadMonth]);
+
   const categoryNames = useMemo(
     () => new Map(data.categories.map((category) => [category.id, category.name])),
     [data.categories],
@@ -128,86 +226,38 @@ export function TransactionsScreen({
     [data.wallets],
   );
 
-  useEffect(() => {
-    setSelectedMonth(currentMonth);
-  }, [currentMonth]);
-
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-    setFilter('all');
-  }, [selectedMonth]);
-
-  useEffect(() => {
-    const needed = new Set([
-      ...lastMonths(currentMonth, 6),
-      selectedMonth,
-      shiftMonth(selectedMonth, -1),
-    ]);
-
-    for (const month of needed) {
-      if (month === currentMonth || entries[month] || failed[month] || inFlight.current.has(month)) continue;
-      if (!loadMonth) {
-        setFailed((previous) => ({ ...previous, [month]: true }));
-        continue;
-      }
-      inFlight.current.add(month);
-      setLoading((previous) => ({ ...previous, [month]: true }));
-      loadMonth(month)
-        .then((entry) => {
-          setEntries((previous) => ({ ...previous, [month]: entry }));
-        })
-        .catch(() => {
-          setFailed((previous) => ({ ...previous, [month]: true }));
-        })
-        .finally(() => {
-          inFlight.current.delete(month);
-          setLoading((previous) => {
-            const next = { ...previous };
-            delete next[month];
-            return next;
-          });
-        });
-    }
-  }, [currentMonth, selectedMonth, entries, failed, loadMonth]);
-
-  const entryFor = (month: string): MonthTransactions | undefined =>
-    month === currentMonth ? currentEntry : entries[month];
-
-  const toHistory = (items: readonly Transaction[]): HistoryItem[] => items.map((item) => ({
-    ...item,
-    categoryName: categoryNames.get(item.categoryId),
-    description: item.title,
-  }));
-
-  const selectedEntry = entryFor(selectedMonth);
-  const selectedReport = selectedEntry
-    ? buildMonthReport(toHistory(selectedEntry.items), selectedEntry.truncated, selectedMonth, data.today)
+  const rangeReady = range != null && range.from === period.from && range.to === period.to;
+  const rangeEntry = rangeReady ? range.entry : null;
+  const historyItems = useMemo<HistoryItem[]>(
+    () => (rangeEntry?.items ?? []).map((item) => ({
+      ...item,
+      categoryName: categoryNames.get(item.categoryId),
+      description: item.title,
+    })),
+    [rangeEntry, categoryNames],
+  );
+  const report = rangeEntry
+    ? buildPeriodReport(historyItems, period.from, period.to, rangeEntry.truncated)
     : null;
-  const previousMonth = shiftMonth(selectedMonth, -1);
-  const previousEntry = entryFor(previousMonth);
-  const previousReport = previousEntry
-    ? buildMonthReport(toHistory(previousEntry.items), previousEntry.truncated, previousMonth, data.today)
+  const previousReport = previous && previous.month === previousMonth
+    ? buildMonthReport(
+      historyItemsFor(previous.entry.items, categoryNames),
+      previous.entry.truncated,
+      previous.month,
+      today,
+    )
     : null;
-  const comparison = selectedReport && previousReport ? compareMonths(selectedReport, previousReport) : null;
-  const previousLoading = previousEntry == null && Boolean(loading[previousMonth]);
-  const status = selectedReport ? thriftStatus(selectedReport) : 'belum-cukup-data';
+  const comparison = period.mode === 'bulan' && report && previousReport
+    ? compareMonths(report, previousReport)
+    : null;
+  const previousLoading = Boolean(previousMonth) && previous == null && !previousFailed;
+  const status = report ? thriftStatus(report) : 'belum-cukup-data';
   const statusMeta = STATUS_META[status];
+  const buckets = report ? bucketize(historyItems, period.from, period.to, period.granularity) : [];
+  const activeBucket = buckets.find((bucket) => bucket.key === activeBucketKey) ?? null;
 
-  const chartData: MonthChartPoint[] = lastMonths(currentMonth, 6).map((month) => {
-    const entry = entryFor(month);
-    const report = entry
-      ? buildMonthReport(toHistory(entry.items), entry.truncated, month, data.today)
-      : null;
-    return {
-      month,
-      label: monthLabel(month).slice(0, 3),
-      income: report?.income ?? 0,
-      expense: report?.expense ?? 0,
-    };
-  });
-
-  const filteredTransactions = selectedEntry
-    ? selectedEntry.items
+  const filteredTransactions = rangeEntry
+    ? rangeEntry.items
       .filter((item) => matchesFilter(item, filter))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
     : [];
@@ -218,7 +268,7 @@ export function TransactionsScreen({
     const group = last?.date === transaction.date
       ? last
       : (() => {
-        const created = { date: transaction.date, label: dayLabel(transaction.date, data.today), total: 0, items: [] as Transaction[] };
+        const created = { date: transaction.date, label: dayLabel(transaction.date, today), total: 0, items: [] as Transaction[] };
         groups.push(created);
         return created;
       })();
@@ -228,32 +278,59 @@ export function TransactionsScreen({
     }
   }
 
-  const monthOptions = lastMonths(currentMonth, 12).reverse();
-  const canGoNext = selectedMonth < currentMonth;
-  const selectedFailed = Boolean(failed[selectedMonth]) && selectedEntry == null;
-  const selectedLoading = selectedEntry == null && !selectedFailed;
-  const isEmpty = selectedEntry != null && selectedEntry.items.length === 0;
-  const incomeText = `+${formatMoney(selectedReport?.income ?? 0)}`;
-  const expenseText = `-${formatMoney(selectedReport?.expense ?? 0)}`;
-  const differenceText = formatMoney(selectedReport?.net ?? 0);
-  const savingsRateText = selectedReport?.savingsRate == null
+  const selectedFailed = rangeStatus === 'error';
+  const selectedLoading = !selectedFailed && !rangeReady;
+  const isEmpty = rangeReady && rangeEntry != null && rangeEntry.items.length === 0;
+  const incomeText = `+${formatMoney(report?.income ?? 0)}`;
+  const expenseText = `-${formatMoney(report?.expense ?? 0)}`;
+  const differenceText = formatMoney(report?.net ?? 0);
+  const savingsRateText = report?.savingsRate == null
     ? '-'
-    : `${Math.round(selectedReport.savingsRate * 100)}%`;
+    : `${Math.round(report.savingsRate * 100)}%`;
+  const canGoNextMonth = monthAnchor < currentMonth;
+  const canGoNextYear = yearAnchor < currentYear;
+  const canGoNextSheetYear = sheetYear < currentYear;
+  const unitLabel = period.granularity === 'hari' ? 'hari' : period.granularity === 'minggu' ? 'minggu' : 'bulan';
 
-  const retry = (month: string) => {
-    setFailed((previous) => {
-      const next = { ...previous };
-      delete next[month];
-      return next;
-    });
-  };
+  function openMonthSheet() {
+    setSheetYear(Number(monthAnchor.slice(0, 4)));
+    setMonthSheetOpen(true);
+  }
+
+  function chooseCustomFrom(value: string) {
+    let nextTo = customTo;
+    let nextFrom = value;
+    if (nextFrom > nextTo) nextTo = nextFrom;
+    const earliest = shiftDate(nextTo, -(MAX_CUSTOM_DAYS - 1));
+    if (nextFrom < earliest) nextFrom = earliest;
+    setCustomFrom(nextFrom);
+    setCustomTo(nextTo);
+  }
+
+  function chooseCustomTo(value: string) {
+    let nextFrom = customFrom;
+    let nextTo = value;
+    if (nextTo < nextFrom) nextFrom = nextTo;
+    const latest = shiftDate(nextFrom, MAX_CUSTOM_DAYS - 1);
+    if (nextTo > latest) nextTo = latest;
+    setCustomFrom(nextFrom);
+    setCustomTo(nextTo);
+  }
+
+  function selectBucket(bucket: { from: string; key: string }) {
+    if (period.mode === 'bulan') {
+      setMonthAnchor(bucket.from.slice(0, 7));
+    } else {
+      setActiveBucketKey(bucket.key);
+    }
+  }
 
   return (
     <Stack className="fz-screen fz-history-screen">
       <PageHeader
         eyebrow="Riwayat"
         title="Transaksi"
-        description="Riwayat per bulan"
+        description="Riwayat dan analisis periode"
         initials={getInitials(data.profile.displayName)}
         onOpenSettings={onSettings}
         action={(
@@ -263,50 +340,116 @@ export function TransactionsScreen({
         )}
       />
 
-      <Row className="fz-month-picker" justify="space-between" gap={2}>
-        <button
-          className="fz-icon-button"
-          type="button"
-          aria-label="Bulan sebelumnya"
-          onClick={() => setSelectedMonth((month) => shiftMonth(month, -1))}
-        >
-          <Icon name="back" size={20} />
-        </button>
-        <button
-          className="fz-month-picker-label"
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={monthSheetOpen}
-          onClick={() => setMonthSheetOpen(true)}
-        >
-          {monthLabel(selectedMonth)}
-          <Icon name="calendar" size={17} />
-        </button>
-        <button
-          className="fz-icon-button"
-          type="button"
-          aria-label="Bulan berikutnya"
-          disabled={!canGoNext}
-          onClick={() => {
-            if (canGoNext) setSelectedMonth((month) => shiftMonth(month, 1));
-          }}
-        >
-          <Icon name="chevron-right" size={20} />
-        </button>
-      </Row>
+      <Stack className="fz-period-bar" gap={3}>
+        <Row className="fz-period-modes" role="group" aria-label="Pilih periode">
+          {PERIOD_MODES.map((item) => (
+            <button
+              key={item.id}
+              className="fz-filter-chip"
+              type="button"
+              aria-pressed={mode === item.id}
+              onClick={() => setMode(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </Row>
+
+        {mode === 'bulan' && (
+          <Row className="fz-month-picker" justify="space-between" gap={2}>
+            <button
+              className="fz-icon-button"
+              type="button"
+              aria-label="Bulan sebelumnya"
+              onClick={() => setMonthAnchor((month) => shiftMonth(month, -1))}
+            >
+              <Icon name="back" size={20} />
+            </button>
+            <button
+              className="fz-month-picker-label"
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={monthSheetOpen}
+              onClick={openMonthSheet}
+            >
+              {monthLabel(monthAnchor)}
+              <Icon name="calendar" size={17} />
+            </button>
+            <button
+              className="fz-icon-button"
+              type="button"
+              aria-label="Bulan berikutnya"
+              disabled={!canGoNextMonth}
+              onClick={() => {
+                if (canGoNextMonth) setMonthAnchor((month) => shiftMonth(month, 1));
+              }}
+            >
+              <Icon name="chevron-right" size={20} />
+            </button>
+          </Row>
+        )}
+
+        {mode === 'tahun' && (
+          <Row className="fz-month-picker" justify="space-between" gap={2}>
+            <button
+              className="fz-icon-button"
+              type="button"
+              aria-label="Tahun sebelumnya"
+              onClick={() => setYearAnchor((year) => year - 1)}
+            >
+              <Icon name="back" size={20} />
+            </button>
+            <span className="fz-month-picker-label" aria-live="polite">{period.label}</span>
+            <button
+              className="fz-icon-button"
+              type="button"
+              aria-label="Tahun berikutnya"
+              disabled={!canGoNextYear}
+              onClick={() => {
+                if (canGoNextYear) setYearAnchor((year) => year + 1);
+              }}
+            >
+              <Icon name="chevron-right" size={20} />
+            </button>
+          </Row>
+        )}
+
+        {(mode === '7-hari' || mode === '30-hari') && (
+          <p className="fz-period-caption" aria-live="polite">{period.label}</p>
+        )}
+
+        {mode === 'kustom' && (
+          <Grid className="fz-custom-range" gap={3}>
+            <DatePicker
+              label="Dari"
+              value={customFrom}
+              today={today}
+              onChange={chooseCustomFrom}
+              showQuickChips={false}
+            />
+            <DatePicker
+              label="Sampai"
+              value={customTo}
+              today={today}
+              onChange={chooseCustomTo}
+              showQuickChips={false}
+            />
+          </Grid>
+        )}
+      </Stack>
 
       {selectedLoading && (
         <Stack className="fz-card fz-history-state" gap={2} role="status">
-          <strong>Memuat riwayat bulan ini...</strong>
-          <p>Sebentar, data bulan yang kamu pilih sedang disiapkan.</p>
+          <strong>Memuat riwayat periode ini...</strong>
+          <p>Sebentar, data periode yang kamu pilih sedang disiapkan.</p>
         </Stack>
       )}
 
       {selectedFailed && (
         <Stack className="fz-card fz-history-state" gap={3}>
-          <strong>Riwayat bulan ini belum bisa dimuat.</strong>
+          <strong>Riwayat periode ini belum bisa dimuat.</strong>
           <p>Coba lagi sebentar lagi, data lain tetap aman.</p>
-          <button className="fz-secondary-button" type="button" onClick={() => retry(selectedMonth)}>
+          <button className="fz-secondary-button" type="button" onClick={() => setReloadKey((key) => key + 1)}>
             Coba lagi
           </button>
         </Stack>
@@ -315,7 +458,7 @@ export function TransactionsScreen({
       {isEmpty && (
         <Stack className="fz-card fz-history-empty" gap={3}>
           <span className="fz-icon-tile fz-icon-tile-kunyit"><Icon name="receipt" size={20} /></span>
-          <strong>Belum ada transaksi bulan ini.</strong>
+          <strong>Belum ada transaksi di periode ini.</strong>
           <p>Mulai dari satu catatan kecil, nanti ringkasannya muncul di sini.</p>
           <button className="fz-primary-button" type="button" onClick={onCatat}>
             <Icon name="plus" size={17} /> Catat transaksi
@@ -323,7 +466,7 @@ export function TransactionsScreen({
         </Stack>
       )}
 
-      {selectedReport && selectedEntry && !isEmpty && (
+      {report && rangeEntry && !isEmpty && (
         <div className="fz-history-layout">
           <Grid className="fz-history-stats" gap={3}>
             <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
@@ -350,25 +493,38 @@ export function TransactionsScreen({
                 <Icon name={statusMeta.icon} size={16} />
                 {statusMeta.label}
               </span>
-              <Row className="fz-history-compare" align="flex-start" gap={2}>
-                <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
-                <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
-              </Row>
+              {period.mode === 'bulan' ? (
+                <Row className="fz-history-compare" align="flex-start" gap={2}>
+                  <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
+                  <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
+                </Row>
+              ) : (
+                <p className="fz-history-status-copy">{statusMeta.copy}</p>
+              )}
             </Row>
           </Stack>
 
-          {!selectedReport.complete && (
+          {!report.complete && (
             <p className="fz-history-warning" role="status">
-              Bulan ini punya lebih dari 1000 transaksi. Angka belum lengkap.
+              Periode ini punya lebih dari 1000 transaksi di salah satu bulannya. Angka belum lengkap.
             </p>
           )}
 
           <Stack as="section" className="fz-card fz-history-chart-card fz-history-chart" gap={4}>
             <Stack gap={1}>
-              <h2 className="fz-card-title">Enam bulan terakhir</h2>
-              <p className="fz-card-meta">Ketuk batang untuk pindah bulan.</p>
+              <h2 className="fz-card-title">Pemasukan dan pengeluaran</h2>
+              <p className="fz-card-meta">
+                {period.label} · per {unitLabel}. {period.mode === 'bulan' ? 'Ketuk batang untuk memilih bulan.' : 'Ketuk batang untuk melihat rincian.'}
+              </p>
             </Stack>
-            <MonthlyBars data={chartData} selected={selectedMonth} onSelect={setSelectedMonth} />
+            <PeriodBars data={buckets} granularity={period.granularity} onSelect={selectBucket} />
+            {period.mode !== 'bulan' && activeBucket && (
+              <p className="fz-chart-tooltip" role="status">
+                <strong>{activeBucket.label}</strong>
+                <span>Pemasukan {formatMoney(activeBucket.income)}</span>
+                <span>Pengeluaran {formatMoney(activeBucket.expense)}</span>
+              </p>
+            )}
           </Stack>
 
           <Stack as="section" className="fz-card fz-history-thrift" gap={4}>
@@ -379,33 +535,36 @@ export function TransactionsScreen({
             </span>
             <p className="fz-history-thrift-copy">{statusMeta.copy}</p>
             <p className="fz-card-meta">Hemat bila minimal 20% pemasukan tersisa.</p>
-            {selectedReport.biggestExpense ? (
+            {report.biggestExpense ? (
               <Stack className="fz-history-biggest" gap={1}>
                 <span className="fz-card-label">Pengeluaran terbesar</span>
-                <strong>{selectedReport.biggestExpense.description ?? selectedReport.biggestExpense.categoryName ?? 'Pengeluaran'}</strong>
-                <span className="fz-amount-expense">{formatMoney(selectedReport.biggestExpense.amount)}</span>
+                <strong>{report.biggestExpense.description ?? report.biggestExpense.categoryName ?? 'Pengeluaran'}</strong>
+                <span className="fz-amount-expense">{formatMoney(report.biggestExpense.amount)}</span>
               </Stack>
             ) : (
-              <p className="fz-empty-copy">Belum ada pengeluaran bulan ini.</p>
+              <p className="fz-empty-copy">Belum ada pengeluaran di periode ini.</p>
             )}
-            <Row className="fz-history-compare" align="flex-start" gap={2}>
-              <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
-              <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
-            </Row>
+            {period.mode === 'bulan' && (
+              <Row className="fz-history-compare" align="flex-start" gap={2}>
+                <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
+                <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
+              </Row>
+            )}
           </Stack>
 
           <Stack className="fz-history-side" gap={4}>
             <Stack as="section" className="fz-card fz-history-category" gap={4}>
               <h2 className="fz-card-title">Pengeluaran per kategori</h2>
-              <CategoryBars slices={selectedReport.byCategory} />
+              <CategoryBars slices={report.byCategory} emptyLabel="Belum ada pengeluaran di periode ini." />
             </Stack>
 
             <Stack as="section" className="fz-card fz-history-daily" gap={4}>
               <h2 className="fz-card-title">Pengeluaran harian</h2>
               <DailyExpenseChart
-                daily={selectedReport.dailyExpense}
-                average={selectedReport.averageDaily}
-                label={monthLabel(selectedMonth)}
+                daily={report.dailyExpense}
+                average={report.averageDaily}
+                label={period.label}
+                emptyLabel="Belum ada pengeluaran harian di periode ini."
               />
             </Stack>
           </Stack>
@@ -486,21 +645,49 @@ export function TransactionsScreen({
                   <Icon name="close" size={20} />
                 </button>
               </Row>
-              <Grid className="fz-month-options" gap={2}>
-                {monthOptions.map((month) => (
-                  <button
-                    key={month}
-                    className="fz-month-option"
-                    type="button"
-                    aria-pressed={month === selectedMonth}
-                    onClick={() => {
-                      setSelectedMonth(month);
-                      close();
-                    }}
-                  >
-                    {monthLabel(month)}
-                  </button>
-                ))}
+              <Row className="fz-month-year-nav" justify="space-between" gap={2}>
+                <button
+                  className="fz-icon-button"
+                  type="button"
+                  aria-label="Tahun sebelumnya"
+                  onClick={() => setSheetYear((year) => year - 1)}
+                >
+                  <Icon name="back" size={20} />
+                </button>
+                <strong aria-live="polite">{sheetYear}</strong>
+                <button
+                  className="fz-icon-button"
+                  type="button"
+                  aria-label="Tahun berikutnya"
+                  disabled={!canGoNextSheetYear}
+                  onClick={() => {
+                    if (canGoNextSheetYear) setSheetYear((year) => year + 1);
+                  }}
+                >
+                  <Icon name="chevron-right" size={20} />
+                </button>
+              </Row>
+              <Grid className="fz-month-grid" gap={2}>
+                {ID_MONTHS.map((name, index) => {
+                  const value = monthValue(sheetYear, index);
+                  const disabled = value > currentMonth;
+                  return (
+                    <button
+                      key={name}
+                      className="fz-month-option"
+                      type="button"
+                      aria-pressed={value === monthAnchor}
+                      disabled={disabled}
+                      onClick={() => {
+                        setMonthAnchor(value);
+                        setMode('bulan');
+                        close();
+                      }}
+                    >
+                      {name}
+                    </button>
+                  );
+                })}
               </Grid>
             </>
           )}
@@ -522,4 +709,15 @@ export function TransactionsScreen({
       )}
     </Stack>
   );
+}
+
+function historyItemsFor(
+  items: readonly Transaction[],
+  categoryNames: Map<string, string>,
+): HistoryItem[] {
+  return items.map((item) => ({
+    ...item,
+    categoryName: categoryNames.get(item.categoryId),
+    description: item.title,
+  }));
 }

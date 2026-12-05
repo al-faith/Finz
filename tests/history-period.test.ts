@@ -122,14 +122,15 @@ test('total bucket sama dengan total laporan untuk tiga granularity', () => {
     item({ id: '4', type: 'transfer', amount: 999, date: '2026-02-11' }),
     item({ id: '5', type: 'expense', amount: 70, date: '2026-03-20' }),
   ];
-  const cases: Array<{ from: string; to: string; granularity: 'hari' | 'minggu' | 'bulan' }> = [
-    { from: '2026-01-01', to: '2026-01-10', granularity: 'hari' },
-    { from: '2026-01-01', to: '2026-02-28', granularity: 'minggu' },
-    { from: '2026-01-01', to: '2026-03-31', granularity: 'bulan' },
+  const cases: Array<{ from: string; to: string; granularity: 'hari' | 'minggu' | 'bulan'; count: number }> = [
+    { from: '2026-01-01', to: '2026-01-10', granularity: 'hari', count: 10 },
+    { from: '2026-01-01', to: '2026-02-28', granularity: 'minggu', count: 9 },
+    { from: '2026-01-01', to: '2026-03-31', granularity: 'bulan', count: 3 },
   ];
   for (const range of cases) {
     const buckets = bucketize(items, range.from, range.to, range.granularity);
     const report = buildPeriodReport(items, range.from, range.to, false);
+    assert.equal(buckets.length, range.count, `jumlah bucket ${range.granularity}`);
     assert.equal(buckets.reduce((total, bucket) => total + bucket.income, 0), report.income);
     assert.equal(buckets.reduce((total, bucket) => total + bucket.expense, 0), report.expense);
     assert.ok(finite(buckets.flatMap((bucket) => [bucket.income, bucket.expense])));

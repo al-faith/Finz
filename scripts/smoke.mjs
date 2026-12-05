@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -316,6 +316,61 @@ async function runViewport(browser, width, height) {
     record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
     record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));
 
+    const periodModes = page.locator('.fz-period-modes button');
+    const periodLabels = await periodModes.allTextContents();
+    record(
+      label,
+      'lima chip periode tersedia',
+      periodLabels.join('|') === 'Bulan|7 hari|30 hari|Tahun|Kustom',
+      `labels=${periodLabels.join('|')}`,
+    );
+
+    await periodModes.filter({ hasText: '7 hari' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per hari'),
+      null,
+      { timeout: 10_000 },
+    );
+    const sevenRows = await page.locator('.fz-history-chart table tbody tr').count();
+    record(label, 'periode 7 hari memakai bucket harian', sevenRows === 7, `buckets=${sevenRows}`);
+    await page.locator('.fz-history-chart .fz-chart-hit').first().click();
+    const tooltipVisible = await page.locator('.fz-chart-tooltip').isVisible();
+    record(label, 'batang periode non-bulan menampilkan rincian tanpa muat ulang', tooltipVisible);
+
+    await periodModes.filter({ hasText: '30 hari' }).click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('.fz-history-chart table tbody tr').length === 30,
+      null,
+      { timeout: 10_000 },
+    );
+    const thirtyRows = await page.locator('.fz-history-chart table tbody tr').count();
+    record(label, 'periode 30 hari memakai 30 bucket harian', thirtyRows === 30, `buckets=${thirtyRows}`);
+
+    await periodModes.filter({ hasText: 'Tahun' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per bulan'),
+      null,
+      { timeout: 10_000 },
+    );
+    const yearRows = await page.locator('.fz-history-chart table tbody tr').count();
+    record(label, 'periode tahun memakai bucket bulanan', yearRows === 11, `buckets=${yearRows}`);
+
+    await periodModes.filter({ hasText: 'Kustom' }).click();
+    const customRange = await page.locator('.fz-custom-range').innerText();
+    record(
+      label,
+      'periode kustom menampilkan tanggal dari dan sampai',
+      customRange.includes('Dari') && customRange.includes('Sampai'),
+      customRange.replace(/\s+/g, ' ').slice(0, 80),
+    );
+
+    await periodModes.filter({ hasText: 'Bulan' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per hari'),
+      null,
+      { timeout: 10_000 },
+    );
+
     const mobileNav = page.locator('.fz-mobile-nav-overlay');
     if (await mobileNav.isVisible() && (await mobileNav.getAttribute('data-state')) === 'expanded') {
       await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
@@ -371,6 +426,22 @@ async function runViewport(browser, width, height) {
     await page.locator('.fz-sheet-layer[data-state="open"] .fz-month-sheet').waitFor({ timeout: 5_000 });
     await page.waitForTimeout(380);
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-bulan.png`) });
+    const monthSheet = await page.evaluate(() => {
+      const grid = document.querySelector('.fz-month-grid');
+      const year = document.querySelector('.fz-month-year-nav strong')?.textContent ?? '';
+      const disabled = document.querySelectorAll('.fz-month-option:disabled').length;
+      return {
+        columns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
+        year,
+        disabled,
+      };
+    });
+    record(
+      label,
+      'pemilih bulan bergrid 3 kolom dan menonaktifkan bulan depan',
+      monthSheet.columns === 3 && monthSheet.year.length === 4 && monthSheet.disabled >= 1,
+      `columns=${monthSheet.columns}, year=${monthSheet.year}, disabled=${monthSheet.disabled}`,
+    );
     await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
     await page.waitForTimeout(500);
     const monthClosed = await page.locator('.fz-sheet-layer').count();
@@ -469,3 +540,6 @@ console.log(`\n${passed}/${results.length} asersi lulus`);
 if (passed !== results.length) {
   process.exitCode = 1;
 }
+
+
+

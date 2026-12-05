@@ -133,6 +133,12 @@ export default function NewFinzApp() {
     [repository],
   );
 
+  const loadRange = useCallback(
+    (from: string, to: string) => repository?.loadRange?.(from, to)
+      ?? Promise.resolve({ items: [], truncated: false }),
+    [repository],
+  );
+
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
     setToast({ id: Date.now(), message, actionLabel, onAction });
   }
@@ -242,8 +248,8 @@ export default function NewFinzApp() {
             {route === 'transactions' && (
               <TransactionsScreen
                 data={data}
-                currentTruncated={snapshot.monthTruncated}
                 loadMonth={loadMonth}
+                loadRange={loadRange}
                 onCatat={() => setCatatOpen(true)}
                 onSettings={openSettings}
                 onDeleteTransaction={repository?.actions ? deleteTransaction : undefined}

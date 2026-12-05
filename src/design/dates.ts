@@ -9,6 +9,12 @@ export function monthKey(date: Date | string = new Date()): string {
   return (typeof date === 'string' ? date : localDateString(date)).slice(0, 7);
 }
 
+export function shiftDate(value: string, delta: number): string {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + delta));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
 export interface CalendarDay {
   date: string;
   day: number;

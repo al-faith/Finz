@@ -1,5 +1,10 @@
 import { amountFontClass, formatMoney } from '../design/format';
-import { barScale, type CategorySlice } from '../domain/history';
+import {
+  barScale,
+  type CategorySlice,
+  type PeriodBucket,
+  type PeriodGranularity,
+} from '../domain/history';
 import { Row, Stack } from './layout';
 
 export interface MonthChartPoint {
@@ -110,9 +115,15 @@ export function MonthlyBars({
   );
 }
 
-export function CategoryBars({ slices }: { slices: CategorySlice[] }) {
+export function CategoryBars({
+  slices,
+  emptyLabel = 'Belum ada pengeluaran bulan ini.',
+}: {
+  slices: CategorySlice[];
+  emptyLabel?: string;
+}) {
   if (slices.length === 0) {
-    return <p className="fz-empty-copy">Belum ada pengeluaran bulan ini.</p>;
+    return <p className="fz-empty-copy">{emptyLabel}</p>;
   }
   const max = Math.max(...slices.map((slice) => slice.amount), 1);
   return (
@@ -139,13 +150,15 @@ export function DailyExpenseChart({
   daily,
   average,
   label,
+  emptyLabel = 'Belum ada pengeluaran harian bulan ini.',
 }: {
   daily: number[];
   average: number;
   label: string;
+  emptyLabel?: string;
 }) {
   if (daily.every((value) => value === 0)) {
-    return <p className="fz-empty-copy">Belum ada pengeluaran harian bulan ini.</p>;
+    return <p className="fz-empty-copy">{emptyLabel}</p>;
   }
 
   const width = 640;
@@ -191,6 +204,108 @@ export function DailyExpenseChart({
         <span>Rata-rata harian</span>
         <strong className={amountFontClass(formatMoney(average))}>{formatMoney(average)}</strong>
       </Row>
+    </Stack>
+  );
+}
+
+export function PeriodBars({
+  data,
+  granularity,
+  onSelect,
+}: {
+  data: PeriodBucket[];
+  granularity: PeriodGranularity;
+  onSelect: (bucket: PeriodBucket) => void;
+}) {
+  const width = 640;
+  const height = 220;
+  const top = 18;
+  const bottom = 34;
+  const side = 12;
+  const plotHeight = height - top - bottom;
+  const groupWidth = (width - side * 2) / Math.max(1, data.length);
+  const barWidth = Math.min(24, Math.max(2, groupWidth * 0.28));
+  const gap = data.length > 20 ? 1 : 3;
+  const heights = barScale(data.flatMap((point) => [point.income, point.expense]), plotHeight);
+  const labelEvery = Math.max(1, Math.ceil(data.length / 9));
+  const unit = granularity === 'hari' ? 'hari' : granularity === 'minggu' ? 'minggu' : 'bulan';
+
+  return (
+    <Stack className="fz-chart-block" gap={3}>
+      <Row className="fz-chart-legend" gap={4}>
+        <span><i className="fz-chart-dot fz-chart-dot-income" /> Pemasukan</span>
+        <span><i className="fz-chart-dot fz-chart-dot-expense" /> Pengeluaran</span>
+      </Row>
+      <svg
+        className="fz-chart-svg"
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`Grafik batang pemasukan dan pengeluaran per ${unit}, ${data.length} ${unit}`}
+      >
+        {data.map((point, index) => {
+          const center = side + groupWidth * (index + 0.5);
+          const incomeHeight = heights[index * 2] ?? 0;
+          const expenseHeight = heights[index * 2 + 1] ?? 0;
+          const incomeX = center - barWidth - gap / 2;
+          const expenseX = center + gap / 2;
+          const incomeY = top + plotHeight - incomeHeight;
+          const expenseY = top + plotHeight - expenseHeight;
+          return (
+            <g key={point.key}>
+              <rect
+                className="fz-chart-hit"
+                x={side + groupWidth * index}
+                y={top}
+                width={groupWidth}
+                height={plotHeight}
+                role="button"
+                tabIndex={0}
+                aria-label={`${point.label}: pemasukan ${formatMoney(point.income)}, pengeluaran ${formatMoney(point.expense)}`}
+                onClick={() => onSelect(point)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  onSelect(point);
+                }}
+              />
+              <rect
+                className="fz-chart-bar fz-chart-bar-income"
+                x={incomeX}
+                y={incomeY}
+                width={barWidth}
+                height={incomeHeight}
+                rx={3}
+              />
+              <rect
+                className="fz-chart-bar fz-chart-bar-expense"
+                x={expenseX}
+                y={expenseY}
+                width={barWidth}
+                height={expenseHeight}
+                rx={3}
+              />
+              {index % labelEvery === 0 && (
+                <text className="fz-chart-label" x={center} y={height - 8} textAnchor="middle">{point.label}</text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      <table className="fz-visually-hidden">
+        <caption>Pemasukan dan pengeluaran per {unit}</caption>
+        <thead>
+          <tr><th scope="col">Periode</th><th scope="col">Pemasukan</th><th scope="col">Pengeluaran</th></tr>
+        </thead>
+        <tbody>
+          {data.map((point) => (
+            <tr key={point.key}>
+              <th scope="row">{point.label}</th>
+              <td>{formatMoney(point.income)}</td>
+              <td>{formatMoney(point.expense)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </Stack>
   );
 }

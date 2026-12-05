@@ -21,10 +21,14 @@ export function DatePicker({
   value,
   today,
   onChange,
+  label = 'Tanggal',
+  showQuickChips = true,
 }: {
   value: string;
   today: string;
   onChange: (value: string) => void;
+  label?: string;
+  showQuickChips?: boolean;
 }) {
   const current = dateFromValue(value);
   const [open, setOpen] = useState(false);
@@ -54,26 +58,41 @@ export function DatePicker({
 
   return (
     <Stack className="fz-date-picker" gap={2}>
-      <span className="fz-field-label">Tanggal</span>
-      <Row className="fz-date-chips" gap={2}>
-        <button type="button" className="fz-chip" aria-pressed={value === today} onClick={() => choose(today)}>
-          Hari ini
-        </button>
-        <button type="button" className="fz-chip" aria-pressed={value === yesterday} onClick={() => choose(yesterday)}>
-          Kemarin
-        </button>
-        <button
-          type="button"
-          className="fz-chip"
-          aria-pressed={selectedOther}
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          onClick={toggleCalendar}
-        >
-          <Icon name="calendar" size={16} /> Pilih tanggal
-        </button>
-      </Row>
-      {selectedOther && <p className="fz-date-selected">{formatDateShort(value)}</p>}
+      <span className="fz-field-label">{label}</span>
+      {showQuickChips ? (
+        <Row className="fz-date-chips" gap={2}>
+          <button type="button" className="fz-chip" aria-pressed={value === today} onClick={() => choose(today)}>
+            Hari ini
+          </button>
+          <button type="button" className="fz-chip" aria-pressed={value === yesterday} onClick={() => choose(yesterday)}>
+            Kemarin
+          </button>
+          <button
+            type="button"
+            className="fz-chip"
+            aria-pressed={selectedOther}
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            onClick={toggleCalendar}
+          >
+            <Icon name="calendar" size={16} /> Pilih tanggal
+          </button>
+        </Row>
+      ) : (
+        <Row className="fz-date-chips" gap={2}>
+          <button
+            type="button"
+            className="fz-chip"
+            aria-pressed
+            aria-expanded={open}
+            aria-haspopup="dialog"
+            onClick={toggleCalendar}
+          >
+            <Icon name="calendar" size={16} /> {formatDateShort(value)}
+          </button>
+        </Row>
+      )}
+      {showQuickChips && selectedOther && <p className="fz-date-selected">{formatDateShort(value)}</p>}
 
       {open && (
         <Sheet
