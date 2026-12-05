@@ -139,6 +139,10 @@
   --dp-color-shadow: rgb(59 36 24 / 12%);
   --dp-shadow-card: 0 1px 0 var(--dp-color-shadow);
   --dp-shadow-sheet: 0 -8px 30px var(--dp-color-shadow);
+  --dp-scrollbar-size: var(--dp-space-2);
+  --dp-scrollbar-track: var(--dp-color-paper);
+  --dp-scrollbar-thumb: var(--dp-color-line-strong);
+  --dp-scrollbar-thumb-hover: var(--dp-color-muted);
 }
 
 .design-preview[data-theme='dark'],
@@ -177,6 +181,9 @@
   --dp-color-shadow: rgb(0 0 0 / 30%);
   --dp-shadow-card: 0 1px 0 var(--dp-color-shadow);
   --dp-shadow-sheet: 0 -8px 30px var(--dp-color-shadow);
+  --dp-scrollbar-track: var(--dp-color-card);
+  --dp-scrollbar-thumb: var(--dp-color-line-strong);
+  --dp-scrollbar-thumb-hover: var(--dp-color-muted);
 }
 
 .nav-icon-badge {

@@ -2143,3 +2143,54 @@
     border-radius: var(--dp-radius-xl);
   }
 }
+
+.fz-app {
+  color-scheme: light;
+}
+
+.fz-app[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+.fz-shell,
+.fz-sheet-body,
+.fz-sen-messages,
+.fz-filter-row,
+.fz-select-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--dp-scrollbar-thumb) var(--dp-scrollbar-track);
+}
+
+.fz-shell::-webkit-scrollbar,
+.fz-sheet-body::-webkit-scrollbar,
+.fz-sen-messages::-webkit-scrollbar,
+.fz-filter-row::-webkit-scrollbar,
+.fz-select-list::-webkit-scrollbar {
+  width: var(--dp-scrollbar-size);
+  height: var(--dp-scrollbar-size);
+}
+
+.fz-shell::-webkit-scrollbar-track,
+.fz-sheet-body::-webkit-scrollbar-track,
+.fz-sen-messages::-webkit-scrollbar-track,
+.fz-filter-row::-webkit-scrollbar-track,
+.fz-select-list::-webkit-scrollbar-track {
+  background: var(--dp-scrollbar-track);
+}
+
+.fz-shell::-webkit-scrollbar-thumb,
+.fz-sheet-body::-webkit-scrollbar-thumb,
+.fz-sen-messages::-webkit-scrollbar-thumb,
+.fz-filter-row::-webkit-scrollbar-thumb,
+.fz-select-list::-webkit-scrollbar-thumb {
+  border-radius: var(--dp-radius-pill);
+  background: var(--dp-scrollbar-thumb);
+}
+
+.fz-shell::-webkit-scrollbar-thumb:hover,
+.fz-sheet-body::-webkit-scrollbar-thumb:hover,
+.fz-sen-messages::-webkit-scrollbar-thumb:hover,
+.fz-filter-row::-webkit-scrollbar-thumb:hover,
+.fz-select-list::-webkit-scrollbar-thumb:hover {
+  background: var(--dp-scrollbar-thumb-hover);
+}
