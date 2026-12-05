@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CreateWalletInput, Wallet } from '../data/repository';
 import { validateWalletInput } from '../domain/write-validation';
 import { Icon } from './Icon';
+import { Sheet } from './Sheet';
 import { Row, Stack } from './layout';
 
 const WALLET_TYPES: Wallet['kind'][] = ['Tunai', 'Bank', 'E-wallet'];
@@ -37,92 +38,93 @@ export function AddWalletSheet({
   }
 
   return (
-    <div className="fz-sheet-layer" role="presentation">
-      <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form dompet" onClick={onClose} />
-      <Stack as="section" className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-wallet-title">
-        <div className="fz-sheet-handle" aria-hidden="true" />
-        <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
-          <Stack gap={1}>
-            <p className="fz-eyebrow">Dompet baru</p>
-            <h2 className="fz-display" id="fz-wallet-title">Tambah dompet</h2>
-          </Stack>
-          <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
-            <Icon name="close" size={20} />
-          </button>
-        </Row>
-
-        <Stack
-          as="form"
-          className="fz-sheet-body fz-form"
-          id="fz-wallet-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const input = {
-              name: name.trim(),
-              type,
-              openingBalance: Number(openingBalance || '0'),
-            };
-            const error = validateWalletInput(input);
-            if (error) {
-              setNotice(error);
-              return;
-            }
-            onSave(input);
-          }}
-        >
-          <label className="fz-field">
-            <span>Nama dompet</span>
-            <input
-              value={name}
-              maxLength={80}
-              onChange={(event) => {
-                setName(event.target.value);
-                setNotice('');
-              }}
-              placeholder="Misalnya Dompet harian"
-              aria-label="Nama dompet"
-              autoFocus
-            />
-          </label>
-
-          <div className="fz-field">
-            <span>Jenis</span>
-            <div className="fz-segmented" role="group" aria-label="Jenis dompet">
-              {WALLET_TYPES.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={type === item}
-                  onClick={() => setType(item)}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="fz-amount-field">
-            <span>Saldo awal (opsional)</span>
-            <p><small>Rp</small> {formatDigits(openingBalance)}<span className="fz-caret" /></p>
-          </div>
-
-          <div className="fz-keypad" aria-label="Keypad saldo awal">
-            {KEYPAD.map((key) => (
-              <button className="fz-key" type="button" key={key} onClick={() => pressKey(key)}>{key}</button>
-            ))}
-            <button className="fz-key fz-key-muted" type="button" aria-label="Hapus angka" onClick={() => pressKey('backspace')}>
-              <Icon name="backspace" size={20} />
+    <Sheet onClose={onClose} labelledBy="fz-wallet-title">
+      {(close) => (
+        <>
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Dompet baru</p>
+              <h2 className="fz-display" id="fz-wallet-title">Tambah dompet</h2>
+            </Stack>
+            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+              <Icon name="close" size={20} />
             </button>
-          </div>
+          </Row>
 
-          {notice && <p className="fz-form-notice">{notice}</p>}
-        </Stack>
+          <Stack
+            as="form"
+            className="fz-sheet-body fz-form"
+            id="fz-wallet-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const input = {
+                name: name.trim(),
+                type,
+                openingBalance: Number(openingBalance || '0'),
+              };
+              const error = validateWalletInput(input);
+              if (error) {
+                setNotice(error);
+                return;
+              }
+              close(() => onSave(input));
+            }}
+          >
+            <label className="fz-field">
+              <span>Nama dompet</span>
+              <input
+                value={name}
+                maxLength={80}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setNotice('');
+                }}
+                placeholder="Misalnya Dompet harian"
+                aria-label="Nama dompet"
+                autoFocus
+              />
+            </label>
 
-        <Stack as="footer" className="fz-sheet-footer">
-          <button className="fz-primary-button" type="submit" form="fz-wallet-form">Simpan dompet</button>
-          <p className="fz-form-note">Saldo awal bisa diubah lewat transaksi nanti.</p>
-        </Stack>
-      </Stack>
-    </div>
+            <div className="fz-field">
+              <span>Jenis</span>
+              <div className="fz-segmented" role="group" aria-label="Jenis dompet">
+                {WALLET_TYPES.map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={type === item}
+                    onClick={() => setType(item)}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="fz-amount-field">
+              <span>Saldo awal (opsional)</span>
+              <p><small>Rp</small> {formatDigits(openingBalance)}<span className="fz-caret" /></p>
+            </div>
+
+            <div className="fz-keypad" aria-label="Keypad saldo awal">
+              {KEYPAD.map((key) => (
+                <button className="fz-key" type="button" key={key} onClick={() => pressKey(key)}>{key}</button>
+              ))}
+              <button className="fz-key fz-key-muted" type="button" aria-label="Hapus angka" onClick={() => pressKey('backspace')}>
+                <Icon name="backspace" size={20} />
+              </button>
+            </div>
+
+            {notice && <p className="fz-form-notice">{notice}</p>}
+          </Stack>
+
+          <Stack as="footer" className="fz-sheet-footer">
+            <button className="fz-primary-button" type="submit" form="fz-wallet-form">Simpan dompet</button>
+            <p className="fz-form-note">Saldo awal bisa diubah lewat transaksi nanti.</p>
+          </Stack>
+        </>
+      )}
+    </Sheet>
   );
 }

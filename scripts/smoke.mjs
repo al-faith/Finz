@@ -269,6 +269,67 @@ async function runViewport(browser, width, height) {
     const chartCount = await page.locator('.fz-history-chart svg').count();
     record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
     record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));
+
+    const mobileNav = page.locator('.fz-mobile-nav-overlay');
+    if (await mobileNav.isVisible() && (await mobileNav.getAttribute('data-state')) === 'expanded') {
+      await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
+      await page.waitForTimeout(400);
+    }
+
+    await page.locator('.fz-header-catat').click();
+    await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(380);
+    const sheetMotion = await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').evaluate((sheet) => {
+      const style = getComputedStyle(sheet);
+      return { duration: style.transitionDuration, transform: style.transform };
+    });
+    record(
+      label,
+      'lembar Catat memakai token gerak dan selesai di posisi akhir',
+      sheetMotion.duration.includes('0.32s')
+        && (sheetMotion.transform === 'none' || sheetMotion.transform === 'matrix(1, 0, 0, 1, 0, 0)'),
+      `duration=${sheetMotion.duration}, transform=${sheetMotion.transform}`,
+    );
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-catat.png`) });
+
+    await page.locator('.fz-sheet .fz-sen-shortcut').focus();
+    await page.keyboard.press('Tab');
+    const trappedFocus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    record(label, 'fokus terkunci di dalam lembar', trappedFocus === 'Tutup', `active=${trappedFocus}`);
+
+    await page.locator('.fz-sheet').getByRole('button', { name: /Pilih tanggal/ }).click();
+    await page.locator('.fz-sheet-layer-elevated[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(380);
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-tanggal.png`) });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    const nestedClosed = await page.locator('.fz-sheet-layer-elevated').count();
+    const outerStillOpen = await page.locator('.fz-sheet-layer[data-state="open"]').count();
+    record(
+      label,
+      'Escape menutup lembar teratas saja',
+      nestedClosed === 0 && outerStillOpen === 1,
+      `nested=${nestedClosed}, outer=${outerStillOpen}`,
+    );
+    const restoredToDate = await page.evaluate(() => document.activeElement?.textContent?.includes('Pilih tanggal') ?? false);
+    record(label, 'fokus kembali ke pemicu tanggal', restoredToDate);
+
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    const allClosed = await page.locator('.fz-sheet-layer').count();
+    record(label, 'Escape menutup lembar Catat', allClosed === 0, `sheets=${allClosed}`);
+    const restoredToCatat = await page.evaluate(() => document.activeElement?.classList.contains('fz-header-catat') ?? false);
+    record(label, 'fokus kembali ke pemicu Catat', restoredToCatat);
+
+    await page.locator('.fz-month-picker-label').click();
+    await page.locator('.fz-sheet-layer[data-state="open"] .fz-month-sheet').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(380);
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-bulan.png`) });
+    await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
+    await page.waitForTimeout(500);
+    const monthClosed = await page.locator('.fz-sheet-layer').count();
+    record(label, 'tombol tutup melepas lembar pilih bulan', monthClosed === 0, `sheets=${monthClosed}`);
+
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-transaksi.png`) });
 
     await clickTab(page, 'Sen');

@@ -12,6 +12,7 @@ import { amountFontClass, formatMoney, getInitials } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
 import { TransactionDetailSheet } from '../components/TransactionDetailSheet';
+import { Sheet } from '../components/Sheet';
 import { CategoryBars, DailyExpenseChart, MonthlyBars, type MonthChartPoint } from '../components/HistoryCharts';
 import { Icon, type IconName } from '../components/Icon';
 import { Grid, Row, Stack } from '../components/layout';
@@ -467,37 +468,38 @@ export function TransactionsScreen({
       )}
 
       {monthSheetOpen && (
-        <div className="fz-sheet-layer" role="presentation">
-          <button className="fz-sheet-backdrop" type="button" aria-label="Tutup pilih bulan" onClick={() => setMonthSheetOpen(false)} />
-          <Stack as="section" className="fz-sheet fz-month-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-month-title">
-            <div className="fz-sheet-handle" aria-hidden="true" />
-            <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
-              <Stack gap={1}>
-                <p className="fz-eyebrow">Riwayat</p>
-                <h2 className="fz-display" id="fz-month-title">Pilih bulan</h2>
-              </Stack>
-              <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => setMonthSheetOpen(false)}>
-                <Icon name="close" size={20} />
-              </button>
-            </Row>
-            <Grid className="fz-month-options" gap={2}>
-              {monthOptions.map((month) => (
-                <button
-                  key={month}
-                  className="fz-month-option"
-                  type="button"
-                  aria-pressed={month === selectedMonth}
-                  onClick={() => {
-                    setSelectedMonth(month);
-                    setMonthSheetOpen(false);
-                  }}
-                >
-                  {monthLabel(month)}
+        <Sheet onClose={() => setMonthSheetOpen(false)} labelledBy="fz-month-title" panelClassName="fz-month-sheet">
+          {(close) => (
+            <>
+              <div className="fz-sheet-handle" aria-hidden="true" />
+              <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+                <Stack gap={1}>
+                  <p className="fz-eyebrow">Riwayat</p>
+                  <h2 className="fz-display" id="fz-month-title">Pilih bulan</h2>
+                </Stack>
+                <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+                  <Icon name="close" size={20} />
                 </button>
-              ))}
-            </Grid>
-          </Stack>
-        </div>
+              </Row>
+              <Grid className="fz-month-options" gap={2}>
+                {monthOptions.map((month) => (
+                  <button
+                    key={month}
+                    className="fz-month-option"
+                    type="button"
+                    aria-pressed={month === selectedMonth}
+                    onClick={() => {
+                      setSelectedMonth(month);
+                      close();
+                    }}
+                  >
+                    {monthLabel(month)}
+                  </button>
+                ))}
+              </Grid>
+            </>
+          )}
+        </Sheet>
       )}
 
       {selectedTransaction && (

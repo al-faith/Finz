@@ -3,6 +3,7 @@ import type { Category, CreateTransactionInput, TransactionKind, Wallet } from '
 import { validateTransactionInput } from '../domain/write-validation';
 import { DatePicker } from './DatePicker';
 import { Icon } from './Icon';
+import { Sheet } from './Sheet';
 import { WalletSelect } from './WalletSelect';
 import { Grid, Row, Stack } from './layout';
 
@@ -71,38 +72,32 @@ export function CatatSheet({
 
   if (wallets.length === 0) {
     return (
-      <div className="fz-sheet-layer" role="presentation">
-        <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form" onClick={onClose} />
-        <Stack as="section" className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
-          <div className="fz-sheet-handle" aria-hidden="true" />
-          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
-            <Stack gap={1}>
-              <p className="fz-eyebrow">Catat manual</p>
-              <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
+      <Sheet onClose={onClose} labelledBy="fz-catat-title">
+        {(close) => (
+          <>
+            <div className="fz-sheet-handle" aria-hidden="true" />
+            <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+              <Stack gap={1}>
+                <p className="fz-eyebrow">Catat manual</p>
+                <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
+              </Stack>
+              <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+                <Icon name="close" size={20} />
+              </button>
+            </Row>
+            <Stack className="fz-sheet-body fz-catat-empty" gap={2}>
+              <span className="fz-note-icon"><Icon name="wallet" size={20} /></span>
+              <strong>Belum ada dompet</strong>
+              <p>Tambahkan dompet dulu supaya transaksi punya tempat saldo.</p>
             </Stack>
-            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
-              <Icon name="close" size={20} />
-            </button>
-          </Row>
-          <Stack className="fz-sheet-body fz-catat-empty" gap={2}>
-            <span className="fz-note-icon"><Icon name="wallet" size={20} /></span>
-            <strong>Belum ada dompet</strong>
-            <p>Tambahkan dompet dulu supaya transaksi punya tempat saldo.</p>
-          </Stack>
-          <Stack as="footer" className="fz-sheet-footer">
-            <button
-              className="fz-primary-button"
-              type="button"
-              onClick={() => {
-                onClose();
-                onAddWallet();
-              }}
-            >
-              Tambah dompet dulu
-            </button>
-          </Stack>
-        </Stack>
-      </div>
+            <Stack as="footer" className="fz-sheet-footer">
+              <button className="fz-primary-button" type="button" onClick={() => close(onAddWallet)}>
+                Tambah dompet dulu
+              </button>
+            </Stack>
+          </>
+        )}
+      </Sheet>
     );
   }
 
@@ -120,56 +115,56 @@ export function CatatSheet({
   }
 
   return (
-    <div className="fz-sheet-layer" role="presentation">
-      <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form" onClick={onClose} />
-      <Stack as="section" className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
-        <div className="fz-sheet-handle" aria-hidden="true" />
-        <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
-          <Stack gap={1}>
-            <p className="fz-eyebrow">Catat manual</p>
-            <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
-          </Stack>
-          <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
-            <Icon name="close" size={20} />
-          </button>
-        </Row>
+    <Sheet onClose={onClose} labelledBy="fz-catat-title">
+      {(close) => (
+        <>
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Catat manual</p>
+              <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
+            </Stack>
+            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+              <Icon name="close" size={20} />
+            </button>
+          </Row>
 
-        <Stack
-          as="form"
-          className="fz-sheet-body fz-form"
-          id="fz-catat-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!onSave) {
-              setNotice('Mode demo: transaksi belum tersimpan.');
-              return;
-            }
-            const draft = {
-              type,
-              amount: Number(amount || '0'),
-              walletId: type === 'transfer' ? fromWalletId : walletId,
-              toWalletId: type === 'transfer' ? toWalletId : '',
-              categoryId: type === 'transfer' ? '' : categoryId,
-              wallets,
-              categories,
-            };
-            const error = validateTransactionInput(draft);
-            if (error) {
-              setNotice(error);
-              return;
-            }
-            const category = categories.find((item) => item.id === categoryId);
-            onSave({
-              type,
-              amount: draft.amount,
-              walletId: draft.walletId,
-              toWalletId: type === 'transfer' ? toWalletId : undefined,
-              categoryId: type === 'transfer' ? undefined : categoryId,
-              description: note.trim() || (type === 'transfer' ? 'Transfer' : category?.name ?? 'Transaksi'),
-              date: date || today,
-            });
-          }}
-        >
+          <Stack
+            as="form"
+            className="fz-sheet-body fz-form"
+            id="fz-catat-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!onSave) {
+                setNotice('Mode demo: transaksi belum tersimpan.');
+                return;
+              }
+              const draft = {
+                type,
+                amount: Number(amount || '0'),
+                walletId: type === 'transfer' ? fromWalletId : walletId,
+                toWalletId: type === 'transfer' ? toWalletId : '',
+                categoryId: type === 'transfer' ? '' : categoryId,
+                wallets,
+                categories,
+              };
+              const error = validateTransactionInput(draft);
+              if (error) {
+                setNotice(error);
+                return;
+              }
+              const category = categories.find((item) => item.id === categoryId);
+              close(() => onSave({
+                type,
+                amount: draft.amount,
+                walletId: draft.walletId,
+                toWalletId: type === 'transfer' ? toWalletId : undefined,
+                categoryId: type === 'transfer' ? undefined : categoryId,
+                description: note.trim() || (type === 'transfer' ? 'Transfer' : category?.name ?? 'Transaksi'),
+                date: date || today,
+              }));
+            }}
+          >
           <Row className="fz-segmented" gap={1} role="group" aria-label="Jenis transaksi">
             {TYPE_OPTIONS.map((option) => (
               <button
@@ -265,12 +260,13 @@ export function CatatSheet({
 
         <Stack as="footer" className="fz-sheet-footer">
           <button className="fz-primary-button" type="submit" form="fz-catat-form">Simpan transaksi</button>
-          <button className="fz-sen-shortcut" type="button" onClick={onOpenSen}>
+          <button className="fz-sen-shortcut" type="button" onClick={() => close(onOpenSen)}>
             <Icon name="chat" size={16} /> Catat pakai Sen
           </button>
           {!onSave && <p className="fz-form-note">Mode demo: transaksi belum tersimpan.</p>}
         </Stack>
-      </Stack>
-    </div>
+        </>
+      )}
+    </Sheet>
   );
 }

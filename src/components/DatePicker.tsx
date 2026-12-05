@@ -9,6 +9,7 @@ import {
 } from '../design/dates';
 import { formatDateShort } from '../design/format';
 import { Icon } from './Icon';
+import { Sheet } from './Sheet';
 import { Grid, Row, Stack } from './layout';
 
 function dateFromValue(value: string): Date {
@@ -75,39 +76,63 @@ export function DatePicker({
       {selectedOther && <p className="fz-date-selected">{formatDateShort(value)}</p>}
 
       {open && (
-        <Stack className="fz-calendar" gap={2} role="dialog" aria-label="Pilih tanggal">
-          <Row className="fz-calendar-head" justify="space-between" gap={2}>
-            <button className="fz-calendar-nav" type="button" aria-label="Bulan sebelumnya" onClick={() => changeMonth(-1)}>
-              <Icon name="back" size={18} />
-            </button>
-            <strong>{ID_MONTHS[view.month]} {view.year}</strong>
-            <button className="fz-calendar-nav" type="button" aria-label="Bulan berikutnya" onClick={() => changeMonth(1)}>
-              <Icon name="chevron-right" size={18} />
-            </button>
-          </Row>
-          <Grid className="fz-calendar-weekdays" aria-hidden="true">
-            {ID_WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
-          </Grid>
-          <Stack className="fz-calendar-weeks" gap={1}>
-            {weeks.map((week) => (
-              <Grid className="fz-calendar-week" key={week[0].date}>
-                {week.map((day) => (
-                  <button
-                    key={day.date}
-                    className="fz-calendar-day"
-                    type="button"
-                    data-outside={!day.inMonth}
-                    aria-pressed={day.date === value}
-                    disabled={!day.inMonth || day.date > today}
-                    onClick={() => choose(day.date)}
-                  >
-                    {day.day}
+        <Sheet
+          onClose={() => setOpen(false)}
+          labelledBy="fz-calendar-title"
+          elevated
+          panelClassName="fz-calendar-sheet"
+        >
+          {(close) => (
+            <>
+              <div className="fz-sheet-handle" aria-hidden="true" />
+              <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+                <Stack gap={1}>
+                  <p className="fz-eyebrow">Tanggal transaksi</p>
+                  <h2 className="fz-display" id="fz-calendar-title">Pilih tanggal</h2>
+                </Stack>
+                <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+                  <Icon name="close" size={20} />
+                </button>
+              </Row>
+              <Stack className="fz-calendar" gap={2}>
+                <Row className="fz-calendar-head" justify="space-between" gap={2}>
+                  <button className="fz-calendar-nav" type="button" aria-label="Bulan sebelumnya" onClick={() => changeMonth(-1)}>
+                    <Icon name="back" size={18} />
                   </button>
-                ))}
-              </Grid>
-            ))}
-          </Stack>
-        </Stack>
+                  <strong>{ID_MONTHS[view.month]} {view.year}</strong>
+                  <button className="fz-calendar-nav" type="button" aria-label="Bulan berikutnya" onClick={() => changeMonth(1)}>
+                    <Icon name="chevron-right" size={18} />
+                  </button>
+                </Row>
+                <Grid className="fz-calendar-weekdays" aria-hidden="true">
+                  {ID_WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+                </Grid>
+                <Stack className="fz-calendar-weeks" gap={1}>
+                  {weeks.map((week) => (
+                    <Grid className="fz-calendar-week" key={week[0].date}>
+                      {week.map((day) => (
+                        <button
+                          key={day.date}
+                          className="fz-calendar-day"
+                          type="button"
+                          data-outside={!day.inMonth}
+                          aria-pressed={day.date === value}
+                          disabled={!day.inMonth || day.date > today}
+                          onClick={() => {
+                            onChange(day.date);
+                            close();
+                          }}
+                        >
+                          {day.day}
+                        </button>
+                      ))}
+                    </Grid>
+                  ))}
+                </Stack>
+              </Stack>
+            </>
+          )}
+        </Sheet>
       )}
     </Stack>
   );
