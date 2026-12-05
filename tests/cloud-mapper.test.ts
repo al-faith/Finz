@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildSnapshot } from '../src/data/cloud-mapper.ts';
+import { isCashflowTransaction, periodSummary } from '../src/data/v2/money.ts';
 import type {
   Budget,
   Category,
@@ -227,4 +228,33 @@ test('mapper mengambil collected goal dari saldo kantong dan monthlyHabit nol am
   assert.equal(metrics.status, 'tanpa-proyeksi');
   assert.equal(metrics.projectedDate, null);
   assert.equal(metrics.suggestedMonthly, 1_584_000);
+});
+
+test('buildSnapshot saldo awal 20.000 bukan pemasukan dan tidak masuk filter Pemasukan', () => {
+  const { snapshot } = buildSnapshot({
+    today: '2026-12-02',
+    profile: { id: 'uid_alice', displayName: 'Alice' },
+    wallets: [wallet({ id: 'cash', type: 'cash', name: 'Tunai', balance: 20_000 })],
+    categories: [],
+    budgets: [],
+    goals: [],
+    monthTransactions: [transaction({
+      id: 'opening',
+      type: 'income',
+      amount: 20_000,
+      walletId: 'cash',
+      categoryId: 'saldo-awal',
+      date: '2026-12-01',
+      description: 'Saldo awal',
+    })],
+    truncated: false,
+  });
+
+  assert.equal(snapshot.wallets[0].balance, 20_000);
+  const summary = periodSummary(snapshot.transactions, false, snapshot.today);
+  assert.equal(summary.income, 0);
+  assert.deepEqual(
+    snapshot.transactions.filter((item) => item.type === 'income' && isCashflowTransaction(item)),
+    [],
+  );
 });
