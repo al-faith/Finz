@@ -97,7 +97,7 @@ Email + Google, dengan pemulihan akun dan multi-device. Anonymous auth hanya pin
 
 ## Protokol relay (wajib)
 - Folder relay/ adalah saluran komunikasi dengan penasihat (Claude di chat terpisah yang TIDAK bisa membaca repo). Isinya tidak di-commit (masuk .gitignore).
-- Tugas dari penasihat ada di relay/TASK.md. Saat user berkata "Kerjakan relay/TASK.md": baca berkas itu utuh dari disk, kerjakan persis, jangan menambah ruang lingkup. Sebelum mulai, pindahkan TASK.md dan REPORT.md lama ke relay/archive/ dengan awalan nomor urut (jangan hapus).
+- Tugas dari penasihat ada di relay/TASK.md (satu tugas, ditimpa oleh user tiap tugas baru). Saat user berkata "Kerjakan relay/TASK.md": baca berkas itu utuh dari disk, kerjakan persis, jangan menambah ruang lingkup. Sebelum mulai, SALIN (jangan pindahkan) TASK.md ke relay/archive/<nomor urut>-TASK.md, dan PINDAHKAN REPORT.md lama (jika ada) ke relay/archive/<nomor urut>-REPORT.md. TASK.md tetap di tempatnya.
 - Hasil ditulis ke relay/REPORT.md, maksimal sekitar 25 KB. Keluaran mentah yang panjang disimpan di relay/logs/ dan cukup disebut nama berkasnya.
 - Sebelum menulis laporan, jalankan pnpm verify. relay/VERIFY.md dihasilkan skrip, bukan ditulis tangan; salin ringkasannya apa adanya dan jangan mengubah angkanya.
 - Format REPORT.md: "# REPORT <ID tugas>", lalu "Status: SELESAI | SEBAGIAN | TERHAMBAT", lalu bagian: Commit (hash dan pesan); Berkas yang berubah (git diff --stat); Verifikasi (isi VERIFY.md); Bukti yang diminta TASK (kutipan kode atau keluaran persis, bukan ringkasan); Menyimpang dari TASK (apa dan kenapa); Pertanyaan untuk user; Yang TIDAK saya verifikasi.
