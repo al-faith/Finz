@@ -535,12 +535,11 @@
 
 .fz-tx-copy span {
   display: block;
-  overflow: hidden;
   margin-top: var(--dp-space-half);
   color: var(--dp-color-muted);
   font-size: var(--dp-text-2xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: var(--dp-leading-snug);
+  overflow-wrap: anywhere;
 }
 
 .fz-tx-amount {
@@ -729,7 +728,9 @@
 }
 
 .fz-sen-messages {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -738,7 +739,8 @@
 
 .fz-sen-empty {
   display: flex;
-  min-height: 100%;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
   justify-content: center;
   gap: var(--dp-space-6);
@@ -769,9 +771,10 @@
 
 .fz-capability-card {
   display: flex;
-  align-items: center;
+  min-height: 0;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--dp-space-2);
-  min-height: calc(var(--dp-space-16) + var(--dp-space-3));
   padding: var(--dp-space-3);
   border: var(--dp-border-width) solid var(--dp-color-line);
   border-radius: var(--dp-radius-md);
@@ -804,13 +807,11 @@
 }
 
 .fz-capability-card small {
-  display: -webkit-box;
-  overflow: hidden;
+  display: block;
   color: var(--dp-color-muted);
   font-size: var(--dp-text-2xs);
   line-height: var(--dp-leading-snug);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
+  overflow-wrap: anywhere;
 }
 
 .fz-sen-dock {
@@ -871,14 +872,12 @@
 }
 
 .fz-composer-note {
-  display: -webkit-box;
-  overflow: hidden;
+  display: block;
   color: var(--dp-color-muted);
   font-size: var(--dp-text-xs);
   line-height: var(--dp-leading-snug);
   text-align: center;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 .fz-savings-summary-card {

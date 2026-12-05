@@ -335,6 +335,39 @@ async function runViewport(browser, width, height) {
     await clickTab(page, 'Sen');
     await page.waitForTimeout(250);
     record(label, 'tanpa overflow horizontal Sen', await hasNoOverflow(page));
+    const capabilityLayout = await page.evaluate(() => {
+      const grid = document.querySelector('.fz-capability-grid');
+      const cards = Array.from(document.querySelectorAll('.fz-capability-card'));
+      const columns = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
+      const descriptions = cards.map((card) => {
+        const copy = card.querySelector('.fz-capability-copy');
+        const small = card.querySelector('small');
+        const icon = card.querySelector('.fz-capability-icon');
+        if (!copy || !small || !icon) return null;
+        const style = getComputedStyle(small);
+        const lineHeight = Number.parseFloat(style.lineHeight) || 0;
+        return {
+          textOverflow: style.textOverflow,
+          clipped: small.scrollHeight > small.clientHeight + 1 || small.scrollWidth > small.clientWidth + 1,
+          lines: lineHeight > 0 ? Math.round(small.getBoundingClientRect().height / lineHeight) : 0,
+          iconAbove: icon.getBoundingClientRect().bottom <= copy.getBoundingClientRect().top + 1,
+        };
+      });
+      return { cards: cards.length, columns, descriptions };
+    });
+    const descriptionsClear = capabilityLayout.descriptions.every((item) => item
+      && item.textOverflow !== 'ellipsis'
+      && !item.clipped
+      && item.lines <= 3
+      && item.iconAbove);
+    record(
+      label,
+      'kartu Sen tanpa teks terpotong dan ikon di atas',
+      capabilityLayout.cards === 4
+        && capabilityLayout.columns === (width < 900 ? 2 : 4)
+        && descriptionsClear,
+      `cards=${capabilityLayout.cards}, columns=${capabilityLayout.columns}, desc=${JSON.stringify(capabilityLayout.descriptions)}`,
+    );
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sen.png`) });
 
     await clickTab(page, 'Tabungan');
