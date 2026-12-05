@@ -130,6 +130,37 @@ async function clickTab(page, label) {
   await page.locator('.fz-nav-capsule').getByRole('button', { name: label, exact: true }).click();
 }
 
+async function navMetrics(page) {
+  return page.evaluate(() => {
+    const capsule = document.querySelector('.fz-nav-capsule');
+    const slots = Array.from(capsule?.querySelectorAll('.fz-tab-item, .fz-tab-add') ?? []);
+    const items = slots.filter((slot) => slot.classList.contains('fz-tab-item'));
+    const labelButton = (name) => items.find((item) => item.textContent?.trim() === name);
+    const textWidth = (name) => {
+      const button = labelButton(name);
+      const label = button?.querySelector('.fz-tab-label');
+      return label?.getBoundingClientRect().width ?? 0;
+    };
+    const fits = slots.every((item) => {
+      const label = item.querySelector('.fz-tab-label');
+      if (!label) return false;
+      const itemBox = item.getBoundingClientRect();
+      const labelBox = label.getBoundingClientRect();
+      return labelBox.left >= itemBox.left - 0.5 && labelBox.right <= itemBox.right + 0.5;
+    });
+    const pill = capsule?.querySelector('.fz-nav-pill');
+    return {
+      itemCount: slots.length,
+      itemWidth: items[0]?.getBoundingClientRect().width ?? 0,
+      transaksi: textWidth('Transaksi'),
+      tabungan: textWidth('Tabungan'),
+      fits,
+      pillWidth: pill?.getBoundingClientRect().width ?? 0,
+      capsuleHeight: capsule?.getBoundingClientRect().height ?? 0,
+    };
+  });
+}
+
 async function runViewport(browser, width, height) {
   const label = `${width}x${height}`;
   const page = await browser.newPage({ viewport: { width, height } });
@@ -154,6 +185,19 @@ async function runViewport(browser, width, height) {
     record(label, 'tanpa overflow horizontal Beranda', await hasNoOverflow(page));
 
     if (width < 900) {
+      const metrics = await navMetrics(page);
+      record(
+        label,
+        'navigasi lima slot dengan bantalan selebar item',
+        metrics.itemCount === 5 && Math.abs(metrics.pillWidth - metrics.itemWidth) < 1,
+        `item=${metrics.itemWidth.toFixed(2)}px, pill=${metrics.pillWidth.toFixed(2)}px, capsule=${metrics.capsuleHeight.toFixed(0)}px`,
+      );
+      record(
+        label,
+        'label navigasi muat tanpa bersentuhan',
+        metrics.fits,
+        `item=${metrics.itemWidth.toFixed(2)}px, Transaksi=${metrics.transaksi.toFixed(2)}px, Tabungan=${metrics.tabungan.toFixed(2)}px`,
+      );
       const scrollInfo = await page.evaluate(() => {
         const shell = document.querySelector('.fz-shell');
         const target = shell ?? document.scrollingElement ?? document.documentElement;
@@ -174,6 +218,16 @@ async function runViewport(browser, width, height) {
         collapsed === 'collapsed',
         `state=${collapsed}, scrollTop=${scrollInfo.scrollTop}, scrollHeight=${scrollInfo.scrollHeight}, clientHeight=${scrollInfo.clientHeight}`,
       );
+      const iconTransform = await page.locator('.fz-nav-trigger-icon').evaluate(
+        (icon) => getComputedStyle(icon).transform,
+      );
+      record(
+        label,
+        'ikon lingkaran tegak setelah melipat',
+        iconTransform === 'none' || iconTransform === 'matrix(1, 0, 0, 1, 0, 0)',
+        `transform=${iconTransform}`,
+      );
+      await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-nav-collapsed.png`) });
       if (collapsed === 'collapsed') {
         await page.locator('.fz-nav-trigger').click();
         await page.waitForTimeout(150);
@@ -232,6 +286,7 @@ let browser;
 try {
   await waitForServer();
   browser = await chromium.launch({ executablePath: chromePath(), headless: true });
+  await runViewport(browser, 360, 800);
   await runViewport(browser, 390, 844);
   await runViewport(browser, 1280, 800);
 } finally {

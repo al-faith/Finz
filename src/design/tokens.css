@@ -66,7 +66,7 @@
   --dp-layout-progress-bottom-gap: var(--dp-space-2);
   --dp-layout-list-row-gap: var(--dp-space-3);
   --dp-layout-list-row-height: 3.5rem;
-  --dp-layout-page-bottom: 7rem;
+  --dp-layout-page-bottom: calc(6rem + env(safe-area-inset-bottom));
 
   --dp-radius-hairline: 3px;
   --dp-radius-2xs: 4px;

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { Icon, type IconName } from './Icon';
 import type { AppRoute } from '../app/router';
+import { clampNavDx, pillOffset } from '../app/nav-motion';
 import {
   NAV_AUTO_COLLAPSE_MS,
   nextNavState,
@@ -14,6 +15,13 @@ const ITEMS: Array<{ route: AppRoute; label: string; icon: IconName }> = [
   { route: 'sen', label: 'Sen', icon: 'chat' },
   { route: 'savings', label: 'Tabungan', icon: 'target' },
 ];
+
+const ACTIVE_INDEX: Partial<Record<AppRoute, number>> = {
+  home: 0,
+  transactions: 1,
+  sen: 3,
+  savings: 4,
+};
 
 export function MobileTabBar({
   screen,
@@ -34,6 +42,7 @@ export function MobileTabBar({
 }) {
   const [state, setState] = useState<NavState>(screen === 'sen' ? 'collapsed' : 'expanded');
   const [interaction, setInteraction] = useState(0);
+  const [itemWidth, setItemWidth] = useState(0);
   const stateRef = useRef(state);
   const previousState = useRef(state);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -43,6 +52,40 @@ export function MobileTabBar({
 
   stateRef.current = state;
   const expanded = state === 'expanded';
+  const activeIndex = ACTIVE_INDEX[active] ?? 0;
+  const pillVisible = active !== 'settings' && itemWidth > 0;
+
+  function measureDx() {
+    const layer = capsuleLayerRef.current;
+    const capsule = layer?.querySelector<HTMLElement>('.fz-nav-capsule');
+    const trigger = triggerRef.current;
+    if (!layer || !capsule || !trigger) return;
+    const dx = clampNavDx(trigger.getBoundingClientRect().left - capsule.getBoundingClientRect().left);
+    layer.style.setProperty('--nav-dx', `${dx}px`);
+  }
+
+  function changeState(next: NavState) {
+    if (next === stateRef.current) return;
+    if (next === 'collapsed') measureDx();
+    stateRef.current = next;
+    setState(next);
+  }
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const width = firstTabRef.current?.getBoundingClientRect().width ?? 0;
+      if (width > 0) setItemWidth(width);
+    };
+    measure();
+    const target = firstTabRef.current;
+    const observer = target ? new ResizeObserver(measure) : null;
+    if (target && observer) observer.observe(target);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
 
   useEffect(() => {
     setState(screen === 'sen' ? 'collapsed' : 'expanded');
@@ -50,7 +93,7 @@ export function MobileTabBar({
 
   useEffect(() => {
     if (screen === 'sen' && keyboardOpen) {
-      setState(nextNavState(stateRef.current, { screen, keyboardOpen: true }));
+      changeState(nextNavState(stateRef.current, { screen, keyboardOpen: true }));
     }
   }, [keyboardOpen, screen]);
 
@@ -75,7 +118,8 @@ export function MobileTabBar({
   useEffect(() => {
     if (screen !== 'sen' || state !== 'expanded') return;
     const timer = window.setTimeout(() => {
-      setState((current) => nextNavState(current, { screen, elapsed: NAV_AUTO_COLLAPSE_MS }));
+      const next = nextNavState(stateRef.current, { screen, elapsed: NAV_AUTO_COLLAPSE_MS });
+      changeState(next);
     }, NAV_AUTO_COLLAPSE_MS);
     return () => window.clearTimeout(timer);
   }, [screen, state, interaction]);
@@ -94,7 +138,7 @@ export function MobileTabBar({
         const top = scroller.scrollTop;
         const delta = top - lastTop;
         lastTop = top;
-        setState((current) => nextNavState(current, {
+        changeState(nextNavState(stateRef.current, {
           screen,
           scrollDelta: delta,
           atTop: top <= 0,
@@ -110,21 +154,21 @@ export function MobileTabBar({
   }, [screen]);
 
   const expand = () => {
-    setState(nextNavState(stateRef.current, { screen, tapped: true }));
+    changeState(nextNavState(stateRef.current, { screen, tapped: true }));
   };
 
-  const collapse = () => setState('collapsed');
+  const collapse = () => changeState('collapsed');
 
   const select = (route: AppRoute) => {
     if (screen === 'sen') {
-      setState(nextNavState(stateRef.current, { screen, tabSelected: true }));
+      changeState(nextNavState(stateRef.current, { screen, tabSelected: true }));
     }
     onNavigate(route);
   };
 
   const openCatat = () => {
     if (screen === 'sen') {
-      setState(nextNavState(stateRef.current, { screen, tabSelected: true }));
+      changeState(nextNavState(stateRef.current, { screen, tabSelected: true }));
     }
     onCatat();
   };
@@ -157,6 +201,16 @@ export function MobileTabBar({
       onKeyDown={noteInteraction}
       onFocusCapture={noteInteraction}
     >
+      {pillVisible && (
+        <span
+          className="fz-nav-pill"
+          aria-hidden="true"
+          style={{
+            width: `${itemWidth}px`,
+            transform: `translateX(${pillOffset(activeIndex, itemWidth)}px)`,
+          }}
+        />
+      )}
       {ITEMS.slice(0, 2).map((item) => (
         <NavTab
           key={item.route}
@@ -168,7 +222,7 @@ export function MobileTabBar({
       ))}
       <button className="fz-tab-add fz-nav-catat" type="button" onClick={openCatat}>
         <span className="fz-tab-add-icon"><Icon name="plus" size={22} /></span>
-        <span>Catat</span>
+        <span className="fz-tab-label">Catat</span>
       </button>
       {ITEMS.slice(2).map((item) => (
         <NavTab
@@ -229,9 +283,9 @@ function NavTab({
       onClick={() => onSelect(item.route)}
     >
       <span className="nav-icon-badge">
-        <Icon name={item.icon} size={20} active={current} />
+        <Icon name={item.icon} size={22} active={current} />
       </span>
-      <span>{item.label}</span>
+      <span className="fz-tab-label">{item.label}</span>
     </button>
   );
 }
