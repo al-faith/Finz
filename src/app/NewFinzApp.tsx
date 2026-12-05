@@ -118,6 +118,12 @@ export default function NewFinzApp() {
     };
   }, [route]);
 
+  const loadMonth = useCallback(
+    (month: string) => repository?.loadMonth?.(month)
+      ?? Promise.resolve({ items: [], truncated: false }),
+    [repository],
+  );
+
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
     setToast({ id: Date.now(), message, actionLabel, onAction });
   }
@@ -197,11 +203,6 @@ export default function NewFinzApp() {
 
   const data = snapshot.data;
   const mode = repository?.mode ?? 'demo';
-  const loadMonth = useCallback(
-    (month: string) => repository?.loadMonth?.(month)
-      ?? Promise.resolve({ items: [], truncated: false }),
-    [repository],
-  );
   const initials = getInitials(data.profile.displayName);
   const openSettings = () => navigate('settings');
 
