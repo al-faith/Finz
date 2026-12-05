@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createFinanceRepository } from '../data/create-repository';
 import type { CreateTransactionInput, CreateWalletInput, FinanceRepository } from '../data/repository';
 import { AddWalletSheet } from '../components/AddWalletSheet';
@@ -197,6 +197,11 @@ export default function NewFinzApp() {
 
   const data = snapshot.data;
   const mode = repository?.mode ?? 'demo';
+  const loadMonth = useCallback(
+    (month: string) => repository?.loadMonth?.(month)
+      ?? Promise.resolve({ items: [], truncated: false }),
+    [repository],
+  );
   const initials = getInitials(data.profile.displayName);
   const openSettings = () => navigate('settings');
 
@@ -226,6 +231,8 @@ export default function NewFinzApp() {
           {route === 'transactions' && (
             <TransactionsScreen
               data={data}
+              currentTruncated={snapshot.monthTruncated}
+              loadMonth={loadMonth}
               onCatat={() => setCatatOpen(true)}
               onSettings={openSettings}
               onDeleteTransaction={repository?.actions ? deleteTransaction : undefined}
