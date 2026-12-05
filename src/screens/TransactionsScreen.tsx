@@ -236,8 +236,8 @@ export function TransactionsScreen({
   const incomeText = `+${formatMoney(selectedReport?.income ?? 0)}`;
   const expenseText = `-${formatMoney(selectedReport?.expense ?? 0)}`;
   const differenceText = formatMoney(selectedReport?.net ?? 0);
-  const savingsRate = selectedReport?.savingsRate == null
-    ? '—'
+  const savingsRateText = selectedReport?.savingsRate == null
+    ? '-'
     : `${Math.round(selectedReport.savingsRate * 100)}%`;
 
   const retry = (month: string) => {
@@ -325,48 +325,45 @@ export function TransactionsScreen({
 
       {selectedReport && selectedEntry && !isEmpty && (
         <div className="fz-history-layout">
-          <Stack className="fz-history-summary" gap={4}>
-            <Grid className="fz-history-summary-grid" gap={4}>
-              <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-                <Row className="fz-card-top"><span className="fz-card-label">Pemasukan</span></Row>
-                <strong className={`fz-card-amount fz-amount-income ${amountFontClass(incomeText)}`}>{incomeText}</strong>
-              </Stack>
-              <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-                <Row className="fz-card-top"><span className="fz-card-label">Pengeluaran</span></Row>
-                <strong className={`fz-card-amount fz-amount-expense ${amountFontClass(expenseText)}`}>{expenseText}</strong>
-              </Stack>
-              <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-                <Row className="fz-card-top"><span className="fz-card-label">Selisih</span></Row>
-                <strong className={`fz-card-amount ${amountFontClass(differenceText)}`}>{differenceText}</strong>
-              </Stack>
-            </Grid>
+          <Grid className="fz-history-stats" gap={3}>
+            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+              <Row className="fz-card-top"><span className="fz-card-label">Pemasukan</span></Row>
+              <strong className={`fz-card-amount fz-amount-income ${amountFontClass(incomeText)}`}>{incomeText}</strong>
+            </Stack>
+            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+              <Row className="fz-card-top"><span className="fz-card-label">Pengeluaran</span></Row>
+              <strong className={`fz-card-amount fz-amount-expense ${amountFontClass(expenseText)}`}>{expenseText}</strong>
+            </Stack>
+            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+              <Row className="fz-card-top"><span className="fz-card-label">Selisih</span></Row>
+              <strong className={`fz-card-amount ${amountFontClass(differenceText)}`}>{differenceText}</strong>
+            </Stack>
+            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+              <Row className="fz-card-top"><span className="fz-card-label">Tingkat tabungan</span></Row>
+              <strong className={`fz-card-amount ${amountFontClass(savingsRateText)}`}>{savingsRateText}</strong>
+            </Stack>
+          </Grid>
 
-            <Stack as="section" className="fz-card fz-history-status-card" gap={3}>
-              <Row justify="space-between" gap={3}>
-                <span className="fz-card-label">Tingkat tabungan</span>
-                <strong className="fz-history-rate">{savingsRate}</strong>
-              </Row>
-              <Row className="fz-history-status-row" justify="space-between" gap={3}>
-                <span className="fz-status-chip" data-status={status}>
-                  <Icon name={statusMeta.icon} size={16} />
-                  {statusMeta.label}
-                </span>
-                <span className="fz-card-meta">dari pemasukan bulan ini</span>
-              </Row>
+          <Stack as="section" className="fz-card fz-history-status-line" gap={2}>
+            <Row className="fz-history-status-line-row" align="flex-start" gap={3}>
+              <span className="fz-status-chip" data-status={status}>
+                <Icon name={statusMeta.icon} size={16} />
+                {statusMeta.label}
+              </span>
               <Row className="fz-history-compare" align="flex-start" gap={2}>
                 <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
                 <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
               </Row>
-            </Stack>
-
-            {!selectedReport.complete && (
-              <p className="fz-history-warning" role="status">
-                Bulan ini punya lebih dari 1000 transaksi. Angka belum lengkap.
-              </p>
-            )}
+            </Row>
           </Stack>
 
-          <Stack as="section" className="fz-card fz-history-chart-card fz-history-chart" gap={3}>
+          {!selectedReport.complete && (
+            <p className="fz-history-warning" role="status">
+              Bulan ini punya lebih dari 1000 transaksi. Angka belum lengkap.
+            </p>
+          )}
+
+          <Stack as="section" className="fz-card fz-history-chart-card fz-history-chart" gap={4}>
             <Stack gap={1}>
               <h2 className="fz-card-title">Enam bulan terakhir</h2>
               <p className="fz-card-meta">Ketuk batang untuk pindah bulan.</p>
@@ -374,12 +371,7 @@ export function TransactionsScreen({
             <MonthlyBars data={chartData} selected={selectedMonth} onSelect={setSelectedMonth} />
           </Stack>
 
-          <Stack as="section" className="fz-card fz-history-category" gap={3}>
-            <h2 className="fz-card-title">Pengeluaran per kategori</h2>
-            <CategoryBars slices={selectedReport.byCategory} />
-          </Stack>
-
-          <Stack as="section" className="fz-card fz-history-thrift" gap={3}>
+          <Stack as="section" className="fz-card fz-history-thrift" gap={4}>
             <h2 className="fz-card-title">Keborosan</h2>
             <span className="fz-status-chip" data-status={status}>
               <Icon name={statusMeta.icon} size={16} />
@@ -396,73 +388,86 @@ export function TransactionsScreen({
             ) : (
               <p className="fz-empty-copy">Belum ada pengeluaran bulan ini.</p>
             )}
-          </Stack>
-
-          <Stack as="section" className="fz-card fz-history-daily" gap={3}>
-            <h2 className="fz-card-title">Pengeluaran harian</h2>
-            <DailyExpenseChart
-              daily={selectedReport.dailyExpense}
-              average={selectedReport.averageDaily}
-              label={monthLabel(selectedMonth)}
-            />
-          </Stack>
-
-          <Stack as="section" className="fz-card fz-history-list" gap={3}>
-            <h2 className="fz-card-title">Daftar transaksi</h2>
-            <Row className="fz-filter-row" gap={2} role="group" aria-label="Filter transaksi">
-              {FILTERS.map((item) => (
-                <button
-                  key={item.id}
-                  className="fz-filter-chip"
-                  type="button"
-                  aria-pressed={filter === item.id}
-                  onClick={() => {
-                    setFilter(item.id);
-                    setVisibleCount(PAGE_SIZE);
-                  }}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <Row className="fz-history-compare" align="flex-start" gap={2}>
+              <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
+              <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
             </Row>
+          </Stack>
 
-            {filteredTransactions.length === 0 ? (
-              <p className="fz-empty-copy">Belum ada transaksi di filter ini.</p>
-            ) : (
-              <Stack className="fz-history-days" gap={4}>
-                {groups.map((group) => (
-                  <Stack className="fz-history-day" gap={1} key={group.date}>
-                    <Row className="fz-history-day-head" justify="space-between" gap={3}>
-                      <strong>{group.label}</strong>
-                      <span className={group.total < 0 ? 'fz-amount-expense' : group.total > 0 ? 'fz-amount-income' : undefined}>
-                        {formatMoney(group.total)}
-                      </span>
-                    </Row>
-                    <Stack className="fz-tx-list">
-                      {group.items.map((transaction) => (
-                        <TransactionRow
-                          key={transaction.id}
-                          transaction={transaction}
-                          category={categories.get(transaction.categoryId)}
-                          wallet={wallets.get(transaction.walletId)}
-                          onSelect={() => setSelectedTransaction(transaction)}
-                        />
-                      ))}
-                    </Stack>
-                  </Stack>
+          <Stack className="fz-history-side" gap={4}>
+            <Stack as="section" className="fz-card fz-history-category" gap={4}>
+              <h2 className="fz-card-title">Pengeluaran per kategori</h2>
+              <CategoryBars slices={selectedReport.byCategory} />
+            </Stack>
+
+            <Stack as="section" className="fz-card fz-history-daily" gap={4}>
+              <h2 className="fz-card-title">Pengeluaran harian</h2>
+              <DailyExpenseChart
+                daily={selectedReport.dailyExpense}
+                average={selectedReport.averageDaily}
+                label={monthLabel(selectedMonth)}
+              />
+            </Stack>
+          </Stack>
+
+          <Stack as="section" className="fz-card fz-history-list" gap={4}>
+            <h2 className="fz-card-title">Daftar transaksi</h2>
+            <Stack className="fz-history-list-body" gap={3}>
+              <Row className="fz-filter-row" gap={2} role="group" aria-label="Filter transaksi">
+                {FILTERS.map((item) => (
+                  <button
+                    key={item.id}
+                    className="fz-filter-chip"
+                    type="button"
+                    aria-pressed={filter === item.id}
+                    onClick={() => {
+                      setFilter(item.id);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                  >
+                    {item.label}
+                  </button>
                 ))}
-              </Stack>
-            )}
+              </Row>
 
-            {filteredTransactions.length > visibleCount && (
-              <button
-                className="fz-secondary-button"
-                type="button"
-                onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-              >
-                Tampilkan lagi
-              </button>
-            )}
+              {filteredTransactions.length === 0 ? (
+                <p className="fz-empty-copy">Belum ada transaksi di filter ini.</p>
+              ) : (
+                <Stack className="fz-history-days" gap={4}>
+                  {groups.map((group) => (
+                    <Stack className="fz-history-day" gap={1} key={group.date}>
+                      <Row className="fz-history-day-head" justify="space-between" gap={3}>
+                        <strong>{group.label}</strong>
+                        <span className={group.total < 0 ? 'fz-amount-expense' : group.total > 0 ? 'fz-amount-income' : undefined}>
+                          {formatMoney(group.total)}
+                        </span>
+                      </Row>
+                      <Stack className="fz-tx-list">
+                        {group.items.map((transaction) => (
+                          <TransactionRow
+                            key={transaction.id}
+                            transaction={transaction}
+                            category={categories.get(transaction.categoryId)}
+                            wallet={wallets.get(transaction.walletId)}
+                            onSelect={() => setSelectedTransaction(transaction)}
+                          />
+                        ))}
+                      </Stack>
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
+
+              {filteredTransactions.length > visibleCount && (
+                <button
+                  className="fz-secondary-button"
+                  type="button"
+                  onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                >
+                  Tampilkan lagi
+                </button>
+              )}
+            </Stack>
           </Stack>
         </div>
       )}

@@ -246,7 +246,7 @@ async function runViewport(browser, width, height) {
       if (shell) shell.scrollTop = 240;
     });
     await clickTab(page, 'Transaksi');
-    await page.locator('.fz-history-summary').waitFor({ timeout: 15_000 });
+    await page.locator('.fz-history-stats').waitFor({ timeout: 15_000 });
     const routeMotion = await page.locator('.fz-route').evaluate((element) => {
       const style = getComputedStyle(element);
       return {
@@ -265,7 +265,53 @@ async function runViewport(browser, width, height) {
     );
     const routeScrollTop = await page.evaluate(() => document.querySelector('.fz-shell')?.scrollTop ?? -1);
     record(label, 'scroll kembali ke atas saat pindah tab', routeScrollTop === 0, `scrollTop=${routeScrollTop}`);
-    record(label, 'Transaksi menampilkan kartu ringkasan', true);
+    const historyLayout = await page.evaluate(() => {
+      const stats = document.querySelector('.fz-history-stats');
+      const cards = stats ? Array.from(stats.children) : [];
+      const chart = document.querySelector('.fz-history-chart svg');
+      const statusLine = document.querySelector('.fz-history-status-line');
+      const thrift = document.querySelector('.fz-history-thrift');
+      const category = document.querySelector('.fz-category-chart');
+      return {
+        cards: cards.length,
+        columns: stats ? getComputedStyle(stats).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
+        chartHeight: chart ? Math.round(chart.getBoundingClientRect().height) : 0,
+        statusDisplay: statusLine ? getComputedStyle(statusLine).display : 'missing',
+        thriftDisplay: thrift ? getComputedStyle(thrift).display : 'missing',
+        categoryGap: category ? getComputedStyle(category).rowGap : 'missing',
+      };
+    });
+    record(
+      label,
+      'Riwayat menampilkan empat kartu angka',
+      historyLayout.cards === 4,
+      `cards=${historyLayout.cards}`,
+    );
+    record(
+      label,
+      'kartu angka 2 kolom di HP dan 4 kolom di desktop',
+      label.startsWith('1280') ? historyLayout.columns === 4 : historyLayout.columns === 2,
+      `columns=${historyLayout.columns}`,
+    );
+    record(
+      label,
+      'grafik utama tinggi 160px di HP dan 220px di desktop',
+      historyLayout.chartHeight === (label.startsWith('1280') ? 220 : 160),
+      `height=${historyLayout.chartHeight}`,
+    );
+    record(
+      label,
+      'status tampil sekali dan Keborosan hanya desktop',
+      (label.startsWith('1280') && historyLayout.statusDisplay === 'none' && historyLayout.thriftDisplay !== 'none')
+        || (!label.startsWith('1280') && historyLayout.statusDisplay !== 'none' && historyLayout.thriftDisplay === 'none'),
+      `status=${historyLayout.statusDisplay}, thrift=${historyLayout.thriftDisplay}`,
+    );
+    record(
+      label,
+      'jarak antar baris kategori 16px',
+      historyLayout.categoryGap === '16px',
+      `gap=${historyLayout.categoryGap}`,
+    );
     const chartCount = await page.locator('.fz-history-chart svg').count();
     record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
     record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));

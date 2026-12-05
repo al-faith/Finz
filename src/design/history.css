@@ -5,37 +5,62 @@
   min-width: 0;
 }
 
-.fz-history-summary {
+.fz-history-stats {
   order: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
 }
 
-.fz-history-chart {
-  order: 2;
+.fz-history-stats > * {
+  min-width: 0;
 }
 
-.fz-history-category {
+.fz-history-status-line {
+  order: 2;
+  min-width: 0;
+}
+
+.fz-history-warning {
   order: 3;
 }
 
-.fz-history-list {
+.fz-history-chart {
   order: 4;
 }
 
-.fz-history-thrift {
+.fz-history-side {
   order: 5;
-}
-
-.fz-history-daily {
-  order: 6;
-}
-
-.fz-history-summary-grid {
-  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
-.fz-history-summary-grid > * {
+.fz-history-list {
+  order: 6;
+}
+
+.fz-history-layout .fz-history-thrift {
+  display: none;
+}
+
+.fz-history-status-line-row {
+  flex-wrap: wrap;
+}
+
+.fz-history-status-line .fz-history-compare {
+  flex: 1;
+  min-width: 11rem;
+}
+
+.fz-history-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dp-layout-card-gap);
+}
+
+.fz-history-chart .fz-chart-svg {
+  height: 160px;
+}
+
+.fz-history-list-body {
   min-width: 0;
 }
 
@@ -173,6 +198,14 @@
 
 .fz-chart-block {
   min-width: 0;
+}
+
+.fz-filter-row {
+  scrollbar-width: none;
+}
+
+.fz-filter-row::-webkit-scrollbar {
+  display: none;
 }
 
 .fz-chart-legend {
@@ -439,12 +472,12 @@
 }
 
 @media (min-width: 640px) {
-  .fz-history-summary-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .fz-history-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 900px) {
   .fz-history-layout {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -452,34 +485,31 @@
     gap: var(--dp-layout-card-gap-desktop);
   }
 
-  .fz-history-summary {
-    grid-column: 1;
-    grid-row: 1;
+  .fz-history-stats,
+  .fz-history-warning {
+    grid-column: 1 / -1;
   }
 
-  .fz-history-chart {
-    grid-column: 1;
-    grid-row: 2;
+  .fz-history-layout .fz-history-status-line {
+    display: none;
   }
 
+  .fz-history-chart,
   .fz-history-list {
     grid-column: 1;
-    grid-row: 3;
   }
 
-  .fz-history-category {
+  .fz-history-thrift,
+  .fz-history-side {
     grid-column: 2;
-    grid-row: 1;
   }
 
-  .fz-history-thrift {
-    grid-column: 2;
-    grid-row: 2;
+  .fz-history-layout .fz-history-thrift {
+    display: grid;
   }
 
-  .fz-history-daily {
-    grid-column: 2;
-    grid-row: 3;
+  .fz-history-chart .fz-chart-svg {
+    height: 220px;
   }
 }
 

@@ -116,10 +116,10 @@ export function CategoryBars({ slices }: { slices: CategorySlice[] }) {
   }
   const max = Math.max(...slices.map((slice) => slice.amount), 1);
   return (
-    <Stack className="fz-category-chart" gap={3}>
+    <Stack className="fz-category-chart" gap={4}>
       {slices.map((slice) => (
-        <Stack className="fz-category-row" gap={1} key={slice.name}>
-          <Row justify="space-between" gap={3}>
+        <Stack className="fz-category-row" gap={2} key={slice.name}>
+          <Row gap={3}>
             <strong>{slice.name}</strong>
             <span>{formatMoney(slice.amount)} · {slice.percent}%</span>
           </Row>
@@ -187,7 +187,7 @@ export function DailyExpenseChart({
         <text className="fz-chart-axis-label" x={side} y={height - 6}>1</text>
         <text className="fz-chart-axis-label" x={width - side} y={height - 6} textAnchor="end">{daily.length}</text>
       </svg>
-      <Row className="fz-daily-meta" justify="space-between" gap={2}>
+      <Row className="fz-daily-meta" gap={3}>
         <span>Rata-rata harian</span>
         <strong className={amountFontClass(formatMoney(average))}>{formatMoney(average)}</strong>
       </Row>
