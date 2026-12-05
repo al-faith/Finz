@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 
 import { localDateString, monthKey } from '../design/dates.ts';
-import { buildSnapshot } from './cloud-mapper.ts';
+import { buildSnapshot, toSnapshotTransaction } from './cloud-mapper.ts';
 import type {
   CreateTransactionInput,
   CreateWalletInput,
@@ -23,6 +23,7 @@ import type {
   FinanceRepository,
   FinanceState,
   FinanceSnapshot,
+  MonthTransactions,
 } from './repository.ts';
 import { createFirestoreFinzDataStore } from './v2/firestore-store.ts';
 import { monthBounds } from './v2/money.ts';
@@ -98,6 +99,7 @@ export class CloudRepository implements FinanceRepository {
   private readonly now: () => Date;
   private readonly visibility: CloudVisibilitySource | null;
   private readonly listeners = new Set<(state: FinanceState) => void>();
+  private readonly monthCache = new Map<string, Promise<MonthTransactions>>();
 
   private state: FinanceState = { status: 'loading' };
   private started = false;
@@ -215,6 +217,35 @@ export class CloudRepository implements FinanceRepository {
     };
   }
 
+  async loadMonth(month: string): Promise<MonthTransactions> {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Bulan harus berformat YYYY-MM.');
+
+    if (month === monthKey(this.now())) {
+      if (this.state.status !== 'ready') throw new Error(ERROR_MESSAGE);
+      return {
+        items: structuredClone(this.state.data.transactions),
+        truncated: this.state.monthTruncated,
+      };
+    }
+
+    const cached = this.monthCache.get(month);
+    if (cached) return cached;
+
+    const request = createFirestoreFinzDataStore(this.database)
+      .listMonthTransactions(this.uid, month)
+      .then((result) => ({
+        items: result.items.map(toSnapshotTransaction),
+        truncated: result.truncated,
+      }))
+      .catch((error: unknown) => {
+        this.monthCache.delete(month);
+        throw error;
+      });
+
+    this.monthCache.set(month, request);
+    return request;
+  }
+
   loadSnapshot(): Promise<FinanceSnapshot> {
     return new Promise((resolve, reject) => {
       let stop: () => void = () => undefined;
@@ -262,6 +293,7 @@ export class CloudRepository implements FinanceRepository {
   private stop(): void {
     this.started = false;
     this.runId += 1;
+    this.monthCache.clear();
     this.teardownListeners();
     this.readySources = new Set();
     this.state = { status: 'loading' };
@@ -307,6 +339,7 @@ export class CloudRepository implements FinanceRepository {
 
   private emitReady(): void {
     const month = monthKey(this.now());
+    this.monthCache.delete(month);
     const result = buildSnapshot({
       today: localDateString(this.now()),
       profile: { id: this.uid, displayName: this.profile?.displayName ?? null },

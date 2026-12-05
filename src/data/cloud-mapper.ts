@@ -45,7 +45,7 @@ function toCategory(category: CategoryDocument): FinanceSnapshot['categories'][n
   };
 }
 
-function toTransaction(transaction: TransactionDocument): SnapshotTransaction {
+export function toSnapshotTransaction(transaction: TransactionDocument): SnapshotTransaction {
   return {
     id: transaction.id,
     title: transaction.description,
@@ -65,7 +65,7 @@ export function buildSnapshot(input: CloudSnapshotInput): CloudSnapshotResult {
   const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
   const monthTransactions = input.monthTransactions
     .filter((transaction) => transaction.deletedAt == null)
-    .map(toTransaction);
+    .map(toSnapshotTransaction);
 
   const wallets = input.wallets
     .filter((wallet) => wallet.deletedAt == null && wallet.type !== 'savings' && !wallet.archived)

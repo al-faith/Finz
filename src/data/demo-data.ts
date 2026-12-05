@@ -1,5 +1,6 @@
+import { lastMonths, monthKey } from '../design/dates.ts';
 import type { SavingsGoal } from '../domain/savings';
-import type { FinanceSnapshot } from './repository';
+import type { FinanceSnapshot, MonthTransactions, Transaction } from './repository';
 
 export const DEMO_TODAY = '2026-11-29';
 
@@ -102,3 +103,74 @@ export const DEMO_SNAPSHOT: FinanceSnapshot = {
   ],
   savingsGoals: DEMO_SAVINGS_GOALS,
 };
+
+const DEMO_MONTH_KEYS = lastMonths(monthKey(DEMO_TODAY), 6);
+const CURRENT_DEMO_MONTH = monthKey(DEMO_TODAY);
+
+function demoMonth(month: string, index: number): Transaction[] {
+  const day = (value: number) => `${month}-${String(value).padStart(2, '0')}`;
+  return [
+    {
+      id: `demo-${month}-income`,
+      title: 'Pemasukan demo',
+      categoryId: 'salary',
+      walletId: 'bank',
+      type: 'income',
+      amount: 6_500_000 + index * 150_000,
+      date: day(25),
+    },
+    {
+      id: `demo-${month}-food`,
+      title: 'Makan demo',
+      categoryId: 'food',
+      walletId: 'cash',
+      type: 'expense',
+      amount: 1_150_000 + index * 65_000,
+      date: day(7),
+    },
+    {
+      id: `demo-${month}-bills`,
+      title: 'Tagihan demo',
+      categoryId: 'bills',
+      walletId: 'bank',
+      type: 'expense',
+      amount: 420_000 + index * 20_000,
+      date: day(12),
+    },
+    {
+      id: `demo-${month}-transport`,
+      title: 'Transport demo',
+      categoryId: 'transport',
+      walletId: 'ewallet',
+      type: 'expense',
+      amount: 310_000 + index * 15_000,
+      date: day(15),
+    },
+    {
+      id: `demo-${month}-shopping`,
+      title: 'Belanja demo',
+      categoryId: 'shopping',
+      walletId: 'bank',
+      type: 'expense',
+      amount: 720_000 + (index % 3) * 80_000,
+      date: day(18),
+    },
+    {
+      id: `demo-${month}-transfer`,
+      title: 'Transfer demo',
+      categoryId: '',
+      walletId: 'bank',
+      type: 'transfer',
+      amount: 500_000,
+      date: day(20),
+    },
+  ];
+}
+
+export const DEMO_MONTHS: Record<string, MonthTransactions> = {};
+for (const [index, key] of DEMO_MONTH_KEYS.entries()) {
+  DEMO_MONTHS[key] = {
+    items: key === CURRENT_DEMO_MONTH ? DEMO_SNAPSHOT.transactions : demoMonth(key, index),
+    truncated: false,
+  };
+}

@@ -81,9 +81,15 @@ export interface FinanceActions {
   setDisplayName(name: string): Promise<void>;
 }
 
+export interface MonthTransactions {
+  items: Transaction[];
+  truncated: boolean;
+}
+
 export interface FinanceRepository {
   readonly mode: FinanceRepositoryMode;
   readonly actions?: FinanceActions;
   loadSnapshot(): Promise<FinanceSnapshot>;
+  loadMonth?(monthKey: string): Promise<MonthTransactions>;
   watch?(listener: (state: FinanceState) => void): () => void;
 }
