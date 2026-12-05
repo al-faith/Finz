@@ -283,7 +283,7 @@ function tableCell(value) {
 }
 
 function statusCell(result) {
-  return result.reason ? `${result.status} — ${result.reason}` : result.status;
+  return result.reason ? `${result.status} - ${result.reason}` : result.status;
 }
 
 function renderVerify(resultRows, artifacts, branch, logOutput, statusOutput, logLines) {
@@ -293,8 +293,8 @@ function renderVerify(resultRows, artifacts, branch, logOutput, statusOutput, lo
     '|---|---:|---|---:|---:|---:|---|---|',
     ...resultRows.map((result) => {
       const tests = result.tests;
-      const failed = tests?.failed?.length ? tests.failed.join('<br>') : '—';
-      return `| ${tableCell(result.step.label)} | ${result.code === null ? '—' : result.code} | ${tableCell(statusCell(result))} | ${tests?.total ?? '—'} | ${tests?.pass ?? '—'} | ${tests?.fail ?? '—'} | ${tableCell(failed)} | relay/logs/${result.logFile} |`;
+      const failed = tests?.failed?.length ? tests.failed.join('<br>') : '-';
+      return `| ${tableCell(result.step.label)} | ${result.code === null ? '-' : result.code} | ${tableCell(statusCell(result))} | ${tests?.total ?? '-'} | ${tests?.pass ?? '-'} | ${tests?.fail ?? '-'} | ${tableCell(failed)} | relay/logs/${result.logFile} |`;
     }),
   ].join('\n');
 
@@ -310,7 +310,7 @@ function renderVerify(resultRows, artifacts, branch, logOutput, statusOutput, lo
     ? [
       '| src | Berkas | Byte |',
       '|---|---|---:|',
-      ...artifacts.initialScripts.map((script) => `| ${tableCell(script.source)} | ${tableCell(script.file)} | ${script.bytes ?? '—'} |`),
+      ...artifacts.initialScripts.map((script) => `| ${tableCell(script.source)} | ${tableCell(script.file)} | ${script.bytes ?? '-'} |`),
     ].join('\n')
     : 'Tidak ada <script src="*.js"> di dist/index.html.';
 
@@ -370,14 +370,14 @@ for (const step of STEPS) {
 }
 
 const testLines = results.flatMap((result) => result.tests?.lines ?? []);
-await writeFile(path.join(RELAY_DIR, 'TESTS.txt'), testLines.length ? `${testLines.join('\n')}\n` : '');
+await writeFile(path.join(RELAY_DIR, 'TESTS.txt'), testLines.length ? `${testLines.join('\n')}\n` : '', 'utf8');
 
 const artifacts = await collectBuildArtifacts();
 const branch = currentBranch();
 const logOutput = runGit(['--no-pager', 'log', '--oneline', '-5']);
 const statusOutput = runGit(['status', '--short']);
-const logLines = results.map((result) => `relay/logs/${result.logFile}: ${result.status}${result.reason ? ` — ${result.reason}` : ''}`);
+const logLines = results.map((result) => `relay/logs/${result.logFile}: ${result.status}${result.reason ? ` - ${result.reason}` : ''}`);
 const verify = renderVerify(results, artifacts, branch, logOutput, statusOutput, logLines);
-await writeFile(path.join(RELAY_DIR, 'VERIFY.md'), verify);
+await writeFile(path.join(RELAY_DIR, 'VERIFY.md'), verify, 'utf8');
 
 process.exitCode = results.every((result) => result.status === 'LULUS') ? 0 : 1;
