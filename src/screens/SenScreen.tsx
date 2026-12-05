@@ -3,6 +3,7 @@ import type { FinanceSnapshot } from '../data/repository';
 import { getGreeting, getInitials } from '../design/format';
 import { Avatar } from '../components/ui';
 import { Icon, type IconName } from '../components/Icon';
+import { Grid, Row, Stack } from '../components/layout';
 import type { AppRoute } from '../app/router';
 
 const CAPABILITIES: Array<{ id: string; title: string; copy: string; icon: IconName; route?: AppRoute }> = [
@@ -27,33 +28,33 @@ export function SenScreen({
   const initials = getInitials(data.profile.displayName);
 
   return (
-    <div className="fz-screen fz-sen-screen">
-      <header className="fz-sen-header">
-        <div className="fz-sen-identity">
+    <Stack className="fz-screen fz-sen-screen">
+      <Row as="header" className="fz-sen-header" justify="space-between" gap={4}>
+        <Row className="fz-sen-identity" gap={2}>
           <span className="fz-sen-monogram" aria-hidden="true">S</span>
-          <div className="fz-sen-identity-copy">
+          <Stack className="fz-sen-identity-copy" gap={1}>
             <strong>Sen</strong>
             <span className="fz-sen-presence"><i className="fz-sen-presence-dot" /> Belum aktif</span>
-          </div>
-        </div>
+          </Stack>
+        </Row>
         <Avatar onClick={onSettings}>{initials}</Avatar>
-      </header>
+      </Row>
 
-      <div className="fz-sen-status">
+      <Row className="fz-sen-status" gap={2}>
         <span className="fz-sen-status-dot" />
         <p>Sen belum aktif. Pesanmu tidak dikirim ke AI.</p>
         <button className="fz-sen-status-action" type="button" onClick={onCatat}>Catat manual</button>
-      </div>
+      </Row>
 
-      <div className="fz-sen-messages">
-        <section className="fz-sen-empty">
-          <div className="fz-sen-intro">
+      <Stack className="fz-sen-messages">
+        <Stack as="section" className="fz-sen-empty" gap={6}>
+          <Stack className="fz-sen-intro" gap={2}>
             <p className="fz-eyebrow">{getGreeting()}</p>
             <h1 className="fz-display">Halo, {data.profile.displayName}.</h1>
             <p className="fz-sen-lede">Pilih salah satu untuk mulai mencatat atau melihat keuanganmu.</p>
-          </div>
+          </Stack>
 
-          <div className="fz-capability-grid">
+          <Grid className="fz-capability-grid" gap={3}>
             {CAPABILITIES.map((item) => (
               <button
                 key={item.id}
@@ -74,32 +75,34 @@ export function SenScreen({
                 }}
               >
                 <span className="fz-capability-icon"><Icon name={item.icon} size={16} /></span>
-                <span className="fz-capability-copy">
+                <Stack className="fz-capability-copy" gap={1}>
                   <strong>{item.title}</strong>
                   <small>{item.copy}</small>
-                </span>
+                </Stack>
               </button>
             ))}
-          </div>
-        </section>
-      </div>
+          </Grid>
+        </Stack>
+      </Stack>
 
-      <div className="fz-sen-dock">
-        <form
+      <Stack className="fz-sen-dock">
+        <Stack
+          as="form"
           className="fz-sen-composer"
+          gap={2}
           onSubmit={(event) => {
             event.preventDefault();
           }}
         >
-          <div className="fz-composer-box">
+          <Row className="fz-composer-box" gap={2}>
             <input ref={inputRef} aria-label="Pesan untuk Sen" placeholder="Tulis pesan untuk Sen..." />
             <button className="fz-send-button" type="submit" aria-label="Kirim pesan">
               <Icon name="send" size={20} />
             </button>
-          </div>
+          </Row>
           <p className="fz-composer-note">Sen hanya membahas keuangan. Data yang dikirim ke AI bisa dipakai Google untuk perbaikan produk.</p>
-        </form>
-      </div>
-    </div>
+        </Stack>
+      </Stack>
+    </Stack>
   );
 }

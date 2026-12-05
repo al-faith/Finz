@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { Row } from './layout';
 
 export interface ToastMessage {
   id: number;
@@ -23,7 +24,7 @@ export function Toast({
   }, [toast.id]);
 
   return (
-    <div className="fz-toast" role="status">
+    <Row className="fz-toast" justify="space-between" gap={3} role="status">
       <span>{toast.message}</span>
       {toast.actionLabel && (
         <button
@@ -37,6 +38,6 @@ export function Toast({
           {toast.actionLabel}
         </button>
       )}
-    </div>
+    </Row>
   );
 }

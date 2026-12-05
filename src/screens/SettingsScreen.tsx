@@ -2,6 +2,7 @@ import type { FinanceRepositoryMode, FinanceSnapshot } from '../data/repository'
 import { getInitials } from '../design/format';
 import { Avatar } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { Row, Stack } from '../components/layout';
 import type { AppRoute } from '../app/router';
 
 export function SettingsScreen({
@@ -18,54 +19,54 @@ export function SettingsScreen({
   onNavigate: (route: AppRoute) => void;
 }) {
   return (
-    <div className="fz-screen fz-settings-screen">
-      <header className="fz-settings-head">
+    <Stack className="fz-screen fz-settings-screen">
+      <Row className="fz-settings-head" gap={3}>
         <button className="fz-icon-button" type="button" aria-label="Kembali" onClick={() => onNavigate('home')}>
           <Icon name="back" size={20} />
         </button>
-        <div>
+        <Stack gap={1}>
           <p className="fz-eyebrow">{mode === 'demo' ? 'Mode demo' : 'Mode cloud'}</p>
           <h1 className="fz-display">Pengaturan</h1>
-        </div>
-      </header>
+        </Stack>
+      </Row>
 
-      <section className="fz-card fz-profile-card">
+      <Row as="section" className="fz-card fz-profile-card" gap={3}>
         <Avatar>{getInitials(data.profile.displayName)}</Avatar>
-        <div>
+        <Stack gap={1}>
           <strong>{data.profile.displayName}</strong>
           <p className="fz-muted-small">
             {mode === 'demo' ? 'Data demo lokal' : 'Tersambung ke Firebase'}
           </p>
-        </div>
-      </section>
+        </Stack>
+      </Row>
 
-      <section className="fz-card fz-settings-section">
-        <div>
+      <Stack as="section" className="fz-card fz-settings-section">
+        <Stack gap={1}>
           <p className="fz-eyebrow">Tampilan</p>
           <h2 className="fz-section-title">Tema aplikasi</h2>
-        </div>
-        <div className="fz-segmented fz-theme-segmented" role="group" aria-label="Tema aplikasi">
+        </Stack>
+        <Row className="fz-segmented fz-theme-segmented" gap={1} role="group" aria-label="Tema aplikasi">
           <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>Terang</button>
           <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>Gelap</button>
-        </div>
-      </section>
+        </Row>
+      </Stack>
 
-      <section className="fz-card fz-settings-section">
-        <div>
+      <Stack as="section" className="fz-card fz-settings-section">
+        <Stack gap={1}>
           <p className="fz-eyebrow">Data</p>
           <h2 className="fz-section-title">Penyimpanan</h2>
-        </div>
+        </Stack>
         <p className="fz-settings-copy">
           {mode === 'demo'
             ? 'Mode demo: datamu belum disimpan di mana pun.'
             : 'Mode cloud: data dibaca langsung dari Firebase.'}
         </p>
-        <div className="fz-settings-list">
+        <Stack className="fz-settings-list">
           <span><Icon name="shield" size={18} /> Keamanan akun</span>
           <span><Icon name="download" size={18} /> Ekspor data</span>
           <span><Icon name="info" size={18} /> Tentang Finz</span>
-        </div>
-      </section>
-    </div>
+        </Stack>
+      </Stack>
+    </Stack>
   );
 }

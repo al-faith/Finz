@@ -1,6 +1,7 @@
 import type { AppRoute } from '../app/router';
 import { Icon, type IconName } from './Icon';
 import { Avatar } from './ui';
+import { Row, Stack } from './layout';
 
 const NAV: Array<{ route: AppRoute; label: string; icon: IconName }> = [
   { route: 'home', label: 'Beranda', icon: 'home' },
@@ -25,13 +26,13 @@ export function DesktopSidebar({
   onOpenSettings: () => void;
 }) {
   return (
-    <aside className="fz-sidebar">
-      <div className="fz-brand">
+    <Stack as="aside" className="fz-sidebar" gap={6}>
+      <Row className="fz-brand" gap={3}>
         <span className="fz-brand-mark">F</span>
-        <span><strong>Finz</strong><small>Keuangan pribadi</small></span>
-      </div>
+        <Stack gap={1}><strong>Finz</strong><small>Keuangan pribadi</small></Stack>
+      </Row>
 
-      <nav className="fz-sidebar-nav" aria-label="Navigasi desktop">
+      <Stack as="nav" className="fz-sidebar-nav" aria-label="Navigasi desktop" gap={1}>
         {NAV.map((item) => (
           <button
             key={item.route}
@@ -46,21 +47,21 @@ export function DesktopSidebar({
             <span>{item.label}</span>
           </button>
         ))}
-      </nav>
+      </Stack>
 
       <button className="fz-primary-button fz-sidebar-catat" type="button" onClick={onCatat}>
         <Icon name="plus" size={18} />
         Catat transaksi
       </button>
 
-      <div className="fz-sidebar-foot">
+      <Stack className="fz-sidebar-foot" gap={3}>
         <button className="fz-profile-button" type="button" onClick={onOpenSettings}>
           <Avatar>{initials}</Avatar>
-          <span><strong>{displayName}</strong><small>Buka Pengaturan</small></span>
+          <Stack gap={1}><strong>{displayName}</strong><small>Buka Pengaturan</small></Stack>
           <Icon name="chevron-right" size={16} />
         </button>
         <p className="fz-sidebar-note">Mode demo: data belum disimpan.</p>
-      </div>
-    </aside>
+      </Stack>
+    </Stack>
   );
 }

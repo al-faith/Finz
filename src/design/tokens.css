@@ -51,6 +51,23 @@
   --dp-space-16: 4rem;
   --dp-space-20: 5rem;
 
+  --dp-layout-page-x: var(--dp-space-4);
+  --dp-layout-page-x-desktop: var(--dp-space-8);
+  --dp-layout-section-gap: var(--dp-space-6);
+  --dp-layout-section-gap-desktop: var(--dp-space-8);
+  --dp-layout-card-padding: var(--dp-space-4);
+  --dp-layout-card-padding-desktop: var(--dp-space-5);
+  --dp-layout-card-gap: var(--dp-space-4);
+  --dp-layout-card-gap-desktop: var(--dp-space-5);
+  --dp-layout-content-max: 70rem;
+  --dp-layout-onboarding-max: 40rem;
+  --dp-layout-label-value-gap: var(--dp-space-1);
+  --dp-layout-value-progress-gap: var(--dp-space-3);
+  --dp-layout-progress-bottom-gap: var(--dp-space-2);
+  --dp-layout-list-row-gap: var(--dp-space-3);
+  --dp-layout-list-row-height: 3.5rem;
+  --dp-layout-page-bottom: 7rem;
+
   --dp-radius-hairline: 3px;
   --dp-radius-2xs: 4px;
   --dp-radius-xs: 6px;

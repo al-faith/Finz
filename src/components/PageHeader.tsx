@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Avatar } from './ui';
+import { Row, Stack } from './layout';
 
 export function PageHeader({
   eyebrow,
@@ -17,16 +18,16 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <header className="fz-page-header">
-      <div className="fz-page-heading">
+    <Row as="header" className="fz-page-header" align="flex-start">
+      <Stack className="fz-page-heading" gap={1}>
         <p className="fz-eyebrow">{eyebrow}</p>
         <h1 className="fz-display">{title}</h1>
         {description && <p className="fz-page-description">{description}</p>}
-      </div>
-      <div className="fz-page-actions">
+      </Stack>
+      <Row className="fz-page-actions" gap={2}>
         {action}
         <Avatar onClick={onOpenSettings}>{initials}</Avatar>
-      </div>
-    </header>
+      </Row>
+    </Row>
   );
 }

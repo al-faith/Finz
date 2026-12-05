@@ -1,4 +1,5 @@
 import { Icon, type IconName } from './Icon';
+import { Grid } from './layout';
 import type { AppRoute } from '../app/router';
 
 const ITEMS: Array<{ route: AppRoute; label: string; icon: IconName }> = [
@@ -18,7 +19,7 @@ export function MobileTabBar({
   onCatat: () => void;
 }) {
   return (
-    <nav className="fz-tabbar" aria-label="Navigasi utama">
+    <Grid as="nav" className="fz-tabbar" gap={1} aria-label="Navigasi utama">
       {ITEMS.slice(0, 2).map((item) => (
         <TabButton key={item.route} item={item} active={active} onNavigate={onNavigate} />
       ))}
@@ -29,7 +30,7 @@ export function MobileTabBar({
       {ITEMS.slice(2).map((item) => (
         <TabButton key={item.route} item={item} active={active} onNavigate={onNavigate} />
       ))}
-    </nav>
+    </Grid>
   );
 }
 

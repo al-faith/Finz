@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
 import { TransactionDetailSheet } from '../components/TransactionDetailSheet';
 import { Icon } from '../components/Icon';
+import { Grid, Row, Stack } from '../components/layout';
 
 type Filter = 'all' | 'income' | 'expense';
 
@@ -34,7 +35,7 @@ export function TransactionsScreen({
     : data.transactions.filter((item) => item.type === filter && isCashflowTransaction(item));
 
   return (
-    <div className="fz-screen">
+    <Stack className="fz-screen">
       <PageHeader
         eyebrow="Riwayat"
         title="Transaksi"
@@ -48,22 +49,22 @@ export function TransactionsScreen({
         )}
       />
 
-      <div className="fz-stat-grid">
-        <section className="fz-stat-card fz-number-card">
-          <div className="fz-card-top">
+      <Grid className="fz-stat-grid" gap={4}>
+        <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+          <Row className="fz-card-top">
             <span className="fz-card-label">Pemasukan</span>
-          </div>
+          </Row>
           <strong className="fz-card-amount fz-amount-income">+{formatMoney(income)}</strong>
-        </section>
-        <section className="fz-stat-card fz-number-card">
-          <div className="fz-card-top">
+        </Stack>
+        <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+          <Row className="fz-card-top">
             <span className="fz-card-label">Pengeluaran</span>
-          </div>
+          </Row>
           <strong className="fz-card-amount fz-amount-expense">-{formatMoney(expense)}</strong>
-        </section>
-      </div>
+        </Stack>
+      </Grid>
 
-      <div className="fz-filter-row" role="group" aria-label="Filter transaksi">
+      <Row className="fz-filter-row" gap={2} role="group" aria-label="Filter transaksi">
         {FILTERS.map((item) => (
           <button
             key={item.id}
@@ -75,13 +76,13 @@ export function TransactionsScreen({
             {item.label}
           </button>
         ))}
-      </div>
+      </Row>
 
-      <section className="fz-card fz-tx-list-card">
+      <Stack as="section" className="fz-card fz-tx-list-card" gap={2}>
         {filtered.length === 0 ? (
           <p className="fz-empty-copy">Belum ada transaksi di filter ini.</p>
         ) : (
-          <div className="fz-tx-list">
+          <Stack className="fz-tx-list">
             {filtered.map((transaction) => (
               <TransactionRow
                 key={transaction.id}
@@ -91,9 +92,9 @@ export function TransactionsScreen({
                 onSelect={() => setSelected(transaction)}
               />
             ))}
-          </div>
+          </Stack>
         )}
-      </section>
+      </Stack>
 
       {selected && (
         <TransactionDetailSheet
@@ -108,6 +109,6 @@ export function TransactionsScreen({
           }}
         />
       )}
-    </div>
+    </Stack>
   );
 }

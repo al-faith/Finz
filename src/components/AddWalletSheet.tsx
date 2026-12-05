@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CreateWalletInput, Wallet } from '../data/repository';
 import { validateWalletInput } from '../domain/write-validation';
 import { Icon } from './Icon';
+import { Row, Stack } from './layout';
 
 const WALLET_TYPES: Wallet['kind'][] = ['Tunai', 'Bank', 'E-wallet'];
 const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'];
@@ -38,19 +39,20 @@ export function AddWalletSheet({
   return (
     <div className="fz-sheet-layer" role="presentation">
       <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form dompet" onClick={onClose} />
-      <section className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-wallet-title">
+      <Stack as="section" className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-wallet-title">
         <div className="fz-sheet-handle" aria-hidden="true" />
-        <header className="fz-sheet-head">
-          <div>
+        <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+          <Stack gap={1}>
             <p className="fz-eyebrow">Dompet baru</p>
             <h2 className="fz-display" id="fz-wallet-title">Tambah dompet</h2>
-          </div>
+          </Stack>
           <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
-        </header>
+        </Row>
 
-        <form
+        <Stack
+          as="form"
           className="fz-sheet-body fz-form"
           id="fz-wallet-form"
           onSubmit={(event) => {
@@ -114,13 +116,13 @@ export function AddWalletSheet({
           </div>
 
           {notice && <p className="fz-form-notice">{notice}</p>}
-        </form>
+        </Stack>
 
-        <footer className="fz-sheet-footer">
+        <Stack as="footer" className="fz-sheet-footer">
           <button className="fz-primary-button" type="submit" form="fz-wallet-form">Simpan dompet</button>
           <p className="fz-form-note">Saldo awal bisa diubah lewat transaksi nanti.</p>
-        </footer>
-      </section>
+        </Stack>
+      </Stack>
     </div>
   );
 }

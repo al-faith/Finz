@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Icon } from './Icon';
+import { Row, Stack } from './layout';
 
 export function NamePromptSheet({
   onClose,
@@ -23,19 +24,20 @@ export function NamePromptSheet({
   return (
     <div className="fz-sheet-layer" role="presentation">
       <button className="fz-sheet-backdrop" type="button" aria-label="Tutup" onClick={onClose} />
-      <section className="fz-sheet fz-name-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-name-title">
+      <Stack as="section" className="fz-sheet fz-name-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-name-title">
         <div className="fz-sheet-handle" aria-hidden="true" />
-        <header className="fz-sheet-head">
-          <div>
+        <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+          <Stack gap={1}>
             <p className="fz-eyebrow">Kenalan dulu</p>
             <h2 className="fz-display" id="fz-name-title">Mau dipanggil apa?</h2>
-          </div>
+          </Stack>
           <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
-        </header>
+        </Row>
 
-        <form
+        <Stack
+          as="form"
           className="fz-sheet-body fz-form"
           id="fz-name-form"
           onSubmit={(event) => {
@@ -59,13 +61,13 @@ export function NamePromptSheet({
           </label>
           <p className="fz-form-note">Boleh dilewati. Kami akan memanggilmu Sahabat.</p>
           {notice && <p className="fz-form-notice">{notice}</p>}
-        </form>
+        </Stack>
 
-        <footer className="fz-sheet-footer fz-name-footer">
+        <Stack as="footer" className="fz-sheet-footer fz-name-footer">
           <button className="fz-primary-button" type="submit" form="fz-name-form">Simpan nama</button>
           <button className="fz-text-button" type="button" onClick={onClose}>Lewati</button>
-        </footer>
-      </section>
+        </Stack>
+      </Stack>
     </div>
   );
 }

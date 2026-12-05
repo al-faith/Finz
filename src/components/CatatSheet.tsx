@@ -3,6 +3,7 @@ import type { Category, CreateTransactionInput, TransactionKind, Wallet } from '
 import { formatDateShort } from '../design/format';
 import { validateTransactionInput } from '../domain/write-validation';
 import { Icon } from './Icon';
+import { Grid, Row, Stack } from './layout';
 
 const TYPE_OPTIONS: Array<{ id: TransactionKind; label: string }> = [
   { id: 'expense', label: 'Pengeluaran' },
@@ -49,23 +50,23 @@ export function CatatSheet({
     return (
       <div className="fz-sheet-layer" role="presentation">
         <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form" onClick={onClose} />
-        <section className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
+        <Stack as="section" className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
           <div className="fz-sheet-handle" aria-hidden="true" />
-          <header className="fz-sheet-head">
-            <div>
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
               <p className="fz-eyebrow">Catat manual</p>
               <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
-            </div>
+            </Stack>
             <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
               <Icon name="close" size={20} />
             </button>
-          </header>
-          <div className="fz-sheet-body fz-catat-empty">
+          </Row>
+          <Stack className="fz-sheet-body fz-catat-empty" gap={2}>
             <span className="fz-note-icon"><Icon name="wallet" size={20} /></span>
             <strong>Belum ada dompet</strong>
             <p>Tambahkan dompet dulu supaya transaksi punya tempat saldo.</p>
-          </div>
-          <footer className="fz-sheet-footer">
+          </Stack>
+          <Stack as="footer" className="fz-sheet-footer">
             <button
               className="fz-primary-button"
               type="button"
@@ -76,8 +77,8 @@ export function CatatSheet({
             >
               Tambah dompet dulu
             </button>
-          </footer>
-        </section>
+          </Stack>
+        </Stack>
       </div>
     );
   }
@@ -98,19 +99,20 @@ export function CatatSheet({
   return (
     <div className="fz-sheet-layer" role="presentation">
       <button className="fz-sheet-backdrop" type="button" aria-label="Tutup form" onClick={onClose} />
-      <section className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
+      <Stack as="section" className="fz-sheet" role="dialog" aria-modal="true" aria-labelledby="fz-catat-title">
         <div className="fz-sheet-handle" aria-hidden="true" />
-        <header className="fz-sheet-head">
-          <div>
+        <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+          <Stack gap={1}>
             <p className="fz-eyebrow">Catat manual</p>
             <h2 className="fz-display" id="fz-catat-title">Catat transaksi</h2>
-          </div>
+          </Stack>
           <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
-        </header>
+        </Row>
 
-        <form
+        <Stack
+          as="form"
           className="fz-sheet-body fz-form"
           id="fz-catat-form"
           onSubmit={(event) => {
@@ -145,7 +147,7 @@ export function CatatSheet({
             });
           }}
         >
-          <div className="fz-segmented" role="group" aria-label="Jenis transaksi">
+          <Row className="fz-segmented" gap={1} role="group" aria-label="Jenis transaksi">
             {TYPE_OPTIONS.map((option) => (
               <button
                 key={option.id}
@@ -160,21 +162,21 @@ export function CatatSheet({
                 {option.label}
               </button>
             ))}
-          </div>
+          </Row>
 
-          <div className="fz-amount-field">
+          <Row className="fz-amount-field" align="flex-end" justify="space-between" gap={3}>
             <span>Nominal</span>
             <p><small>Rp</small> {formatDigits(amount)}<span className="fz-caret" /></p>
-          </div>
+          </Row>
 
-          <div className="fz-keypad" aria-label="Keypad nominal">
+          <Grid className="fz-keypad" gap={2} aria-label="Keypad nominal">
             {KEYPAD.map((key) => (
               <button className="fz-key" type="button" key={key} onClick={() => pressKey(key)}>{key}</button>
             ))}
             <button className="fz-key fz-key-muted" type="button" aria-label="Hapus angka" onClick={() => pressKey('backspace')}>
               <Icon name="backspace" size={20} />
             </button>
-          </div>
+          </Grid>
 
           {type === 'transfer' ? (
             <div className="fz-form-row">
@@ -245,16 +247,16 @@ export function CatatSheet({
           </label>
 
           {notice && <p className="fz-form-notice">{notice}</p>}
-        </form>
+        </Stack>
 
-        <footer className="fz-sheet-footer">
+        <Stack as="footer" className="fz-sheet-footer">
           <button className="fz-primary-button" type="submit" form="fz-catat-form">Simpan transaksi</button>
           <button className="fz-sen-shortcut" type="button" onClick={onOpenSen}>
             <Icon name="chat" size={16} /> Catat pakai Sen
           </button>
           {!onSave && <p className="fz-form-note">Mode demo: transaksi belum tersimpan.</p>}
-        </footer>
-      </section>
+        </Stack>
+      </Stack>
     </div>
   );
 }

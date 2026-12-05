@@ -6,6 +6,7 @@ import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
 import { Icon } from '../components/Icon';
 import { Progress } from '../components/ui';
+import { Grid, Row, Stack } from '../components/layout';
 import type { AppRoute } from '../app/router';
 
 export function HomeScreen({
@@ -32,7 +33,7 @@ export function HomeScreen({
     const activeIndex = checklist.findIndex((item) => !item.done);
 
     return (
-      <div className="fz-screen fz-home fz-new-account">
+      <Stack className="fz-screen fz-home fz-new-account">
         <PageHeader
           eyebrow="Akun baru"
           title="Mulai dari satu langkah kecil."
@@ -40,44 +41,45 @@ export function HomeScreen({
           onOpenSettings={onSettings}
         />
 
-        <section className="fz-card fz-onboarding-card">
-          <div className="fz-onboarding-meta">
+        <Stack as="section" className="fz-card fz-onboarding-card" gap={3}>
+          <Row className="fz-onboarding-meta">
             <span>{completed} dari 3 selesai</span>
             <span>± 2 menit</span>
-          </div>
+          </Row>
           <Progress value={(completed / 3) * 100} label={`Progres onboarding ${completed} dari 3`} />
           <p className="fz-onboarding-copy">
             Tiga langkah ini cukup untuk membuat Finz terasa berguna sejak hari pertama.
           </p>
-          <div className="fz-checklist">
+          <Stack className="fz-checklist">
             {checklist.map((item, index) => (
-              <div
+              <Row
                 className="fz-check-item"
                 data-active={index === activeIndex}
                 data-done={item.done}
+                gap={3}
                 key={item.title}
               >
                 <span className="fz-check-mark">
                   {item.done ? <Icon name="check" size={16} /> : index + 1}
                 </span>
-                <span>
+                <Stack gap={1}>
                   <strong>{item.title}</strong>
                   <small>{item.detail}</small>
-                </span>
+                </Stack>
                 {!item.done && <Icon name="chevron-right" size={18} />}
-              </div>
+              </Row>
             ))}
-          </div>
+          </Stack>
           <button className="fz-primary-button fz-onboarding-add" type="button" onClick={onAddWallet}>
             Tambah dompet <Icon name="plus" size={18} />
           </button>
-        </section>
+        </Stack>
 
-        <section className="fz-soft-note">
+        <Row as="section" className="fz-soft-note" align="flex-start" gap={3}>
           <span className="fz-note-icon"><Icon name="chat" size={18} /></span>
           <p><strong>Belum perlu mengisi apa pun.</strong> Finz akan menampilkan ringkasan setelah ada transaksi pertama.</p>
-        </section>
-      </div>
+        </Row>
+      </Stack>
     );
   }
 
@@ -91,7 +93,7 @@ export function HomeScreen({
   const initials = getInitials(data.profile.displayName);
 
   return (
-    <div className="fz-screen fz-home">
+    <Stack className="fz-screen fz-home">
       <PageHeader
         eyebrow={getGreeting()}
         title={`Halo, ${data.profile.displayName}.`}
@@ -100,24 +102,24 @@ export function HomeScreen({
         onOpenSettings={onSettings}
       />
 
-      <section className="fz-balance-card fz-number-card">
-        <div className="fz-card-top">
+      <Stack as="section" className="fz-balance-card fz-number-card" gap={2}>
+        <Row className="fz-card-top">
           <span className="fz-card-label">Saldo tersedia</span>
           <span className="fz-card-meta">{data.wallets.length} dompet</span>
-        </div>
-        <div className="fz-card-figure">
+        </Row>
+        <Row className="fz-card-figure" align="baseline" gap={2}>
           <p className="fz-card-amount">{formatMoney(balance)}</p>
           {hasSavingsTargets && savings.totalCollected > 0 && (
             <span className="fz-card-support">Di tabungan {formatMoney(savings.totalCollected)}</span>
           )}
-        </div>
-        <div className="fz-card-bottom fz-balance-foot">
+        </Row>
+        <Row className="fz-card-bottom fz-balance-foot" justify="space-between">
           <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong>{formatMoney(income)}</strong></span>
           <span><i className="fz-dot fz-dot-expense" /> Keluar <strong>{formatMoney(expense)}</strong></span>
-        </div>
-      </section>
+        </Row>
+      </Stack>
 
-      <div className="fz-quick-actions">
+      <Grid className="fz-quick-actions" gap={2}>
         <button className="fz-action-card" type="button" onClick={onCatat}>
           <span className="fz-icon-tile fz-icon-tile-kunyit"><Icon name="plus" size={20} /></span>
           <span><strong>Catat transaksi</strong><small>Form manual</small></span>
@@ -126,15 +128,15 @@ export function HomeScreen({
           <span className="fz-icon-tile fz-icon-tile-soga"><Icon name="chat" size={20} /></span>
           <span><strong>Tanya Sen</strong><small>Bahas keuanganmu</small></span>
         </button>
-      </div>
+      </Grid>
 
-      <div className="fz-home-grid">
-        <section className="fz-card fz-recent-card">
-          <div className="fz-section-head">
-            <div><p className="fz-eyebrow">Terbaru</p><h2 className="fz-section-title">Transaksi terakhir</h2></div>
+      <Grid className="fz-home-grid">
+        <Stack as="section" className="fz-card fz-recent-card" gap={2}>
+          <Row className="fz-section-head" align="flex-start" justify="space-between">
+            <Stack gap={1}><p className="fz-eyebrow">Terbaru</p><h2 className="fz-section-title">Transaksi terakhir</h2></Stack>
             <button className="fz-text-button" type="button" onClick={() => onNavigate('transactions')}>Lihat semua</button>
-          </div>
-          <div className="fz-tx-list">
+          </Row>
+          <Stack className="fz-tx-list">
             {recent.map((transaction) => (
               <TransactionRow
                 key={transaction.id}
@@ -143,26 +145,26 @@ export function HomeScreen({
                 wallet={data.wallets.find((item) => item.id === transaction.walletId)}
               />
             ))}
-          </div>
-        </section>
+          </Stack>
+        </Stack>
 
-        <aside className="fz-home-side">
+        <Stack as="aside" className="fz-home-side">
           {budget && (
-            <section className="fz-card fz-number-card">
-              <div className="fz-card-top">
+            <Stack as="section" className="fz-card fz-number-card" gap={2}>
+              <Row className="fz-card-top">
                 <span className="fz-card-label">Anggaran bulan ini</span>
                 <span className="fz-percent-pill">{budgetProgress}%</span>
-              </div>
+              </Row>
               <h2 className="fz-card-title">{budget.name}</h2>
-              <div className="fz-card-figure">
+              <Row className="fz-card-figure" align="baseline" gap={2}>
                 <p className="fz-card-amount">{formatMoney(budget.spent)}</p>
                 <span className="fz-card-support">dari {formatMoney(budget.limit)}</span>
-              </div>
+              </Row>
               <Progress value={budgetProgress} label={`${budget.name} ${budgetProgress}%`} />
-              <div className="fz-card-bottom">
+              <Row className="fz-card-bottom">
                 <span>Sisa {formatMoney(Math.max(0, budget.limit - budget.spent))}</span>
-              </div>
-            </section>
+              </Row>
+            </Stack>
           )}
 
           <a
@@ -173,34 +175,36 @@ export function HomeScreen({
               onNavigate('savings');
             }}
           >
-            <div className="fz-card-top">
-              <span className="fz-card-label">Tabungan</span>
-              {hasSavingsTargets && <span className="fz-percent-pill">{savings.progress}%</span>}
-            </div>
-            {hasSavingsTargets ? (
-              <>
-                <h2 className="fz-card-title">{savings.activeCount} target aktif</h2>
-                <div className="fz-card-figure">
-                  <p className="fz-card-amount">{formatMoney(savings.totalCollected)}</p>
-                  <span className="fz-card-support">dari {formatMoney(savings.totalTarget)}</span>
-                </div>
-                <Progress value={savings.progress} label={`Tabungan ${savings.progress}%`} />
-              </>
-            ) : (
-              <>
-                <h2 className="fz-card-title">Belum ada target</h2>
-                <p className="fz-card-support">Tentukan tujuan dan mulai sisihkan.</p>
-              </>
-            )}
-            <div className="fz-card-bottom">
-              <span className="fz-card-link">
-                {hasSavingsTargets ? 'Buka rencana tabungan' : 'Buat target pertama'}
-                <Icon name="chevron-right" size={16} />
-              </span>
-            </div>
+            <Stack gap={2}>
+              <Row className="fz-card-top">
+                <span className="fz-card-label">Tabungan</span>
+                {hasSavingsTargets && <span className="fz-percent-pill">{savings.progress}%</span>}
+              </Row>
+              {hasSavingsTargets ? (
+                <>
+                  <h2 className="fz-card-title">{savings.activeCount} target aktif</h2>
+                  <Row className="fz-card-figure" align="baseline" gap={2}>
+                    <p className="fz-card-amount">{formatMoney(savings.totalCollected)}</p>
+                    <span className="fz-card-support">dari {formatMoney(savings.totalTarget)}</span>
+                  </Row>
+                  <Progress value={savings.progress} label={`Tabungan ${savings.progress}%`} />
+                </>
+              ) : (
+                <>
+                  <h2 className="fz-card-title">Belum ada target</h2>
+                  <p className="fz-card-support">Tentukan tujuan dan mulai sisihkan.</p>
+                </>
+              )}
+              <Row className="fz-card-bottom">
+                <span className="fz-card-link">
+                  {hasSavingsTargets ? 'Buka rencana tabungan' : 'Buat target pertama'}
+                  <Icon name="chevron-right" size={16} />
+                </span>
+              </Row>
+            </Stack>
           </a>
-        </aside>
-      </div>
-    </div>
+        </Stack>
+      </Grid>
+    </Stack>
   );
 }
