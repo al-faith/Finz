@@ -3,6 +3,7 @@ import type { FinanceSnapshot } from '../data/repository';
 import { getGreeting, getInitials } from '../design/format';
 import { Avatar } from '../components/ui';
 import { Icon, type IconName } from '../components/Icon';
+import { MobileTabBar } from '../components/MobileTabBar';
 import { Grid, Row, Stack } from '../components/layout';
 import type { AppRoute } from '../app/router';
 
@@ -15,11 +16,13 @@ const CAPABILITIES: Array<{ id: string; title: string; copy: string; icon: IconN
 
 export function SenScreen({
   data,
+  keyboardOpen,
   onNavigate,
   onCatat,
   onSettings,
 }: {
   data: FinanceSnapshot;
+  keyboardOpen: boolean;
   onNavigate: (route: AppRoute) => void;
   onCatat: () => void;
   onSettings: () => void;
@@ -86,22 +89,31 @@ export function SenScreen({
       </Stack>
 
       <Stack className="fz-sen-dock">
-        <Stack
-          as="form"
-          className="fz-sen-composer"
-          gap={2}
-          onSubmit={(event) => {
-            event.preventDefault();
-          }}
+        <MobileTabBar
+          variant="sen"
+          screen="sen"
+          active="sen"
+          keyboardOpen={keyboardOpen}
+          onNavigate={onNavigate}
+          onCatat={onCatat}
         >
-          <Row className="fz-composer-box" gap={2}>
-            <input ref={inputRef} aria-label="Pesan untuk Sen" placeholder="Tulis pesan untuk Sen..." />
-            <button className="fz-send-button" type="submit" aria-label="Kirim pesan">
-              <Icon name="send" size={20} />
-            </button>
-          </Row>
-          <p className="fz-composer-note">Sen hanya membahas keuangan. Data yang dikirim ke AI bisa dipakai Google untuk perbaikan produk.</p>
-        </Stack>
+          <Stack
+            as="form"
+            className="fz-sen-composer"
+            gap={2}
+            onSubmit={(event) => {
+              event.preventDefault();
+            }}
+          >
+            <Row className="fz-composer-box" gap={2}>
+              <input ref={inputRef} aria-label="Pesan untuk Sen" placeholder="Tulis pesan untuk Sen..." />
+              <button className="fz-send-button" type="submit" aria-label="Kirim pesan">
+                <Icon name="send" size={20} />
+              </button>
+            </Row>
+            <p className="fz-composer-note">Sen hanya membahas keuangan. Data yang dikirim ke AI bisa dipakai Google untuk perbaikan produk.</p>
+          </Stack>
+        </MobileTabBar>
       </Stack>
     </Stack>
   );

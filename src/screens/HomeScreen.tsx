@@ -1,6 +1,6 @@
 import type { FinanceSnapshot } from '../data/repository';
 import { periodSummary } from '../data/v2/money.ts';
-import { getGreeting, getInitials, formatMoney, formatMonthYear } from '../design/format';
+import { amountFontClass, getGreeting, getInitials, formatMoney, formatMonthYear } from '../design/format';
 import { summarizeSavings } from '../domain/savings';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
@@ -85,6 +85,10 @@ export function HomeScreen({
 
   const { income, expense, cashFlow } = periodSummary(data.transactions, false, data.today);
   const balance = data.wallets.reduce((total, wallet) => total + wallet.balance, 0);
+  const balanceIncomeText = formatMoney(income);
+  const balanceExpenseText = formatMoney(expense);
+  const incomeText = `+${balanceIncomeText}`;
+  const expenseText = `-${balanceExpenseText}`;
   const savings = summarizeSavings(data.savingsGoals, data.today);
   const hasSavingsTargets = savings.activeCount > 0;
   const budget = data.budgets[0];
@@ -116,8 +120,8 @@ export function HomeScreen({
               )}
             </Row>
             <Row className="fz-card-bottom fz-balance-foot" justify="space-between">
-              <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong>{formatMoney(income)}</strong></span>
-              <span><i className="fz-dot fz-dot-expense" /> Keluar <strong>{formatMoney(expense)}</strong></span>
+              <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong className={amountFontClass(balanceIncomeText)}>{balanceIncomeText}</strong></span>
+              <span><i className="fz-dot fz-dot-expense" /> Keluar <strong className={amountFontClass(balanceExpenseText)}>{balanceExpenseText}</strong></span>
             </Row>
           </Stack>
 
@@ -215,11 +219,11 @@ export function HomeScreen({
             <Stack gap={2}>
               <Row className="fz-month-row" justify="space-between" gap={3}>
                 <span>Pemasukan</span>
-                <strong className="fz-amount-income">+{formatMoney(income)}</strong>
+                <strong className={`fz-amount-income ${amountFontClass(incomeText)}`}>{incomeText}</strong>
               </Row>
               <Row className="fz-month-row" justify="space-between" gap={3}>
                 <span>Pengeluaran</span>
-                <strong className="fz-amount-expense">-{formatMoney(expense)}</strong>
+                <strong className={`fz-amount-expense ${amountFontClass(expenseText)}`}>{expenseText}</strong>
               </Row>
               <Row className="fz-month-row fz-month-row-total" justify="space-between" gap={3}>
                 <span>Selisih</span>

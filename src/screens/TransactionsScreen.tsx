@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FinanceSnapshot, Transaction } from '../data/repository';
 import { isCashflowTransaction, periodSummary } from '../data/v2/money.ts';
-import { formatMoney, getInitials } from '../design/format';
+import { amountFontClass, formatMoney, getInitials } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
 import { TransactionDetailSheet } from '../components/TransactionDetailSheet';
@@ -30,6 +30,9 @@ export function TransactionsScreen({
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<Transaction | null>(null);
   const { income, expense } = periodSummary(data.transactions, false, data.today);
+  const incomeText = `+${formatMoney(income)}`;
+  const expenseText = `-${formatMoney(expense)}`;
+  const differenceText = formatMoney(income - expense);
   const filtered = filter === 'all'
     ? data.transactions
     : data.transactions.filter((item) => item.type === filter && isCashflowTransaction(item));
@@ -54,13 +57,19 @@ export function TransactionsScreen({
           <Row className="fz-card-top">
             <span className="fz-card-label">Pemasukan</span>
           </Row>
-          <strong className="fz-card-amount fz-amount-income">+{formatMoney(income)}</strong>
+          <strong className={`fz-card-amount fz-amount-income ${amountFontClass(incomeText)}`}>{incomeText}</strong>
         </Stack>
         <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
           <Row className="fz-card-top">
             <span className="fz-card-label">Pengeluaran</span>
           </Row>
-          <strong className="fz-card-amount fz-amount-expense">-{formatMoney(expense)}</strong>
+          <strong className={`fz-card-amount fz-amount-expense ${amountFontClass(expenseText)}`}>{expenseText}</strong>
+        </Stack>
+        <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
+          <Row className="fz-card-top">
+            <span className="fz-card-label">Selisih</span>
+          </Row>
+          <strong className={`fz-card-amount ${amountFontClass(differenceText)}`}>{differenceText}</strong>
         </Stack>
       </Grid>
 

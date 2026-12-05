@@ -1,3 +1,26 @@
+export const AMOUNT_FONT_BASE_REM = 0.875;
+export const AMOUNT_FONT_MIN_REM = 0.75;
+export const AMOUNT_FONT_STEP_REM = 0.0625;
+export const AMOUNT_MAX_CHAR_WIDTH_EM = 0.68;
+
+export function amountFontStep(teks: string): number {
+  const length = Array.from(teks).length;
+  if (length <= 11) return AMOUNT_FONT_BASE_REM;
+  if (length <= 15) return AMOUNT_FONT_BASE_REM - AMOUNT_FONT_STEP_REM;
+  return AMOUNT_FONT_MIN_REM;
+}
+
+export function amountTextWidthPx(teks: string, fontSizeRem = amountFontStep(teks)): number {
+  return Math.ceil(Array.from(teks).length * AMOUNT_MAX_CHAR_WIDTH_EM * fontSizeRem * 16);
+}
+
+export function amountFontClass(teks: string): string {
+  const size = amountFontStep(teks);
+  if (size === AMOUNT_FONT_MIN_REM) return 'fz-amount-value fz-amount-value-small';
+  if (size < AMOUNT_FONT_BASE_REM) return 'fz-amount-value fz-amount-value-mid';
+  return 'fz-amount-value';
+}
+
 export function formatMoney(value: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',

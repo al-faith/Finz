@@ -234,6 +234,7 @@ export default function NewFinzApp() {
           {route === 'sen' && (
             <SenScreen
               data={data}
+              keyboardOpen={keyboardOpen}
               onNavigate={navigate}
               onCatat={() => setCatatOpen(true)}
               onSettings={openSettings}
@@ -251,7 +252,14 @@ export default function NewFinzApp() {
           )}
         </main>
 
-        <MobileTabBar active={route} onNavigate={navigate} onCatat={() => setCatatOpen(true)} />
+        {route !== 'sen' && (
+          <MobileTabBar
+            screen={route}
+            active={route}
+            onNavigate={navigate}
+            onCatat={() => setCatatOpen(true)}
+          />
+        )}
       </div>
 
       {snapshot.pendingWrites && (
