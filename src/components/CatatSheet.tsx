@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Category, CreateTransactionInput, TransactionKind, Wallet } from '../data/repository';
-import { formatDateShort } from '../design/format';
 import { validateTransactionInput } from '../domain/write-validation';
+import { DatePicker } from './DatePicker';
 import { Icon } from './Icon';
+import { WalletSelect } from './WalletSelect';
 import { Grid, Row, Stack } from './layout';
 
 const TYPE_OPTIONS: Array<{ id: TransactionKind; label: string }> = [
@@ -40,11 +41,33 @@ export function CatatSheet({
   const [categoryId, setCategoryId] = useState(categories.find((item) => item.type === 'expense')?.id ?? '');
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? '');
   const [fromWalletId, setFromWalletId] = useState(wallets[0]?.id ?? '');
-  const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? '');
+  const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? '');
   const [date, setDate] = useState(today);
   const [notice, setNotice] = useState('');
+  const knownWalletIds = useRef(wallets.map((wallet) => wallet.id));
+  const pendingWallet = useRef<'wallet' | 'from' | 'to' | null>(null);
   const visibleCategories = type === 'transfer' ? [] : categories.filter((item) => item.type === type);
-  const targetWallets = wallets.filter((item) => item.id !== fromWalletId);
+
+  useEffect(() => {
+    const added = wallets.find((wallet) => !knownWalletIds.current.includes(wallet.id));
+    knownWalletIds.current = wallets.map((wallet) => wallet.id);
+    const target = pendingWallet.current;
+    if (!added || !target) return;
+    if (target === 'wallet') setWalletId(added.id);
+    if (target === 'from') {
+      setFromWalletId(added.id);
+      setToWalletId((current) => current === added.id
+        ? wallets.find((wallet) => wallet.id !== added.id)?.id ?? ''
+        : current);
+    }
+    if (target === 'to') setToWalletId(added.id);
+    pendingWallet.current = null;
+  }, [wallets]);
+
+  function openAddWallet(target: 'wallet' | 'from' | 'to') {
+    pendingWallet.current = target;
+    onAddWallet();
+  }
 
   if (wallets.length === 0) {
     return (
@@ -179,38 +202,34 @@ export function CatatSheet({
           </Grid>
 
           {type === 'transfer' ? (
-            <div className="fz-form-row">
-              <label className="fz-field">
-                <span>Dari dompet</span>
-                <select
-                  value={fromWalletId}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    setFromWalletId(next);
-                    if (toWalletId === next) {
-                      setToWalletId(wallets.find((item) => item.id !== next)?.id ?? '');
-                    }
-                  }}
-                >
-                  {wallets.map((wallet) => (
-                    <option key={wallet.id} value={wallet.id}>{wallet.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="fz-field">
-                <span>Ke dompet</span>
-                <select value={toWalletId} onChange={(event) => setToWalletId(event.target.value)}>
-                  {targetWallets.map((wallet) => (
-                    <option key={wallet.id} value={wallet.id}>{wallet.name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <Grid className="fz-form-row" gap={2}>
+              <WalletSelect
+                label="Dari dompet"
+                value={fromWalletId}
+                wallets={wallets}
+                excludeId={toWalletId}
+                onChange={(next) => {
+                  setFromWalletId(next);
+                  if (toWalletId === next) {
+                    setToWalletId(wallets.find((item) => item.id !== next)?.id ?? '');
+                  }
+                }}
+                onAddWallet={() => openAddWallet('from')}
+              />
+              <WalletSelect
+                label="Ke dompet"
+                value={toWalletId}
+                wallets={wallets}
+                excludeId={fromWalletId}
+                onChange={setToWalletId}
+                onAddWallet={() => openAddWallet('to')}
+              />
+            </Grid>
           ) : (
             <>
-              <div className="fz-field">
+              <Stack className="fz-field" gap={1}>
                 <span>Kategori</span>
-                <div className="fz-chip-row">
+                <Row className="fz-chip-row" gap={2}>
                   {visibleCategories.map((category) => (
                     <button
                       key={category.id}
@@ -222,24 +241,19 @@ export function CatatSheet({
                       {category.name}
                     </button>
                   ))}
-                </div>
-              </div>
-              <label className="fz-field">
-                <span>Dompet</span>
-                <select value={walletId} onChange={(event) => setWalletId(event.target.value)}>
-                  {wallets.map((wallet) => (
-                    <option key={wallet.id} value={wallet.id}>{wallet.name}</option>
-                  ))}
-                </select>
-              </label>
+                </Row>
+              </Stack>
+              <WalletSelect
+                label="Dompet"
+                value={walletId}
+                wallets={wallets}
+                onChange={setWalletId}
+                onAddWallet={() => openAddWallet('wallet')}
+              />
             </>
           )}
 
-          <label className="fz-date-control">
-            <span><Icon name="calendar" size={18} /> Tanggal</span>
-            <strong>{date === today ? 'Hari ini' : formatDateShort(date)} <Icon name="chevron-right" size={16} /></strong>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} aria-label="Pilih tanggal" />
-          </label>
+          <DatePicker value={date} today={today} onChange={setDate} />
 
           <label className="fz-field">
             <span>Catatan</span>

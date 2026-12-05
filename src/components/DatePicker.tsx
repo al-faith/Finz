@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import {
+  ID_MONTHS,
+  ID_WEEKDAYS,
+  calendarGrid,
+  localDateString,
+  nextMonth,
+  previousMonth,
+} from '../design/dates';
+import { formatDateShort } from '../design/format';
+import { Icon } from './Icon';
+import { Grid, Row, Stack } from './layout';
+
+function dateFromValue(value: string): Date {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+export function DatePicker({
+  value,
+  today,
+  onChange,
+}: {
+  value: string;
+  today: string;
+  onChange: (value: string) => void;
+}) {
+  const current = dateFromValue(value);
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState({ year: current.getFullYear(), month: current.getMonth() });
+  const yesterdayDate = dateFromValue(today);
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterday = localDateString(yesterdayDate);
+  const selectedOther = value !== today && value !== yesterday;
+
+  function toggleCalendar() {
+    if (!open) setView({ year: current.getFullYear(), month: current.getMonth() });
+    setOpen((next) => !next);
+  }
+
+  function choose(date: string) {
+    onChange(date);
+    setOpen(false);
+  }
+
+  function changeMonth(delta: -1 | 1) {
+    setView((currentView) => delta === -1
+      ? previousMonth(currentView.year, currentView.month)
+      : nextMonth(currentView.year, currentView.month));
+  }
+
+  const weeks = calendarGrid(view.year, view.month);
+
+  return (
+    <Stack className="fz-date-picker" gap={2}>
+      <span className="fz-field-label">Tanggal</span>
+      <Row className="fz-date-chips" gap={2}>
+        <button type="button" className="fz-chip" aria-pressed={value === today} onClick={() => choose(today)}>
+          Hari ini
+        </button>
+        <button type="button" className="fz-chip" aria-pressed={value === yesterday} onClick={() => choose(yesterday)}>
+          Kemarin
+        </button>
+        <button
+          type="button"
+          className="fz-chip"
+          aria-pressed={selectedOther}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={toggleCalendar}
+        >
+          <Icon name="calendar" size={16} /> Pilih tanggal
+        </button>
+      </Row>
+      {selectedOther && <p className="fz-date-selected">{formatDateShort(value)}</p>}
+
+      {open && (
+        <Stack className="fz-calendar" gap={2} role="dialog" aria-label="Pilih tanggal">
+          <Row className="fz-calendar-head" justify="space-between" gap={2}>
+            <button className="fz-calendar-nav" type="button" aria-label="Bulan sebelumnya" onClick={() => changeMonth(-1)}>
+              <Icon name="back" size={18} />
+            </button>
+            <strong>{ID_MONTHS[view.month]} {view.year}</strong>
+            <button className="fz-calendar-nav" type="button" aria-label="Bulan berikutnya" onClick={() => changeMonth(1)}>
+              <Icon name="chevron-right" size={18} />
+            </button>
+          </Row>
+          <Grid className="fz-calendar-weekdays" aria-hidden="true">
+            {ID_WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
+          </Grid>
+          <Stack className="fz-calendar-weeks" gap={1}>
+            {weeks.map((week) => (
+              <Grid className="fz-calendar-week" key={week[0].date}>
+                {week.map((day) => (
+                  <button
+                    key={day.date}
+                    className="fz-calendar-day"
+                    type="button"
+                    data-outside={!day.inMonth}
+                    aria-pressed={day.date === value}
+                    disabled={!day.inMonth || day.date > today}
+                    onClick={() => choose(day.date)}
+                  >
+                    {day.day}
+                  </button>
+                ))}
+              </Grid>
+            ))}
+          </Stack>
+        </Stack>
+      )}
+    </Stack>
+  );
+}

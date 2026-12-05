@@ -257,13 +257,6 @@ export default function NewFinzApp() {
         <div className="fz-pending-indicator" role="status">Menunggu koneksi</div>
       )}
 
-      {walletOpen && (
-        <AddWalletSheet
-          onClose={() => setWalletOpen(false)}
-          onSave={saveWallet}
-        />
-      )}
-
       {namePromptOpen && (
         <NamePromptSheet
           onClose={skipName}
@@ -285,6 +278,13 @@ export default function NewFinzApp() {
           }}
           onAddWallet={() => setWalletOpen(true)}
           onSave={repository?.actions ? saveTransaction : undefined}
+        />
+      )}
+
+      {walletOpen && (
+        <AddWalletSheet
+          onClose={() => setWalletOpen(false)}
+          onSave={saveWallet}
         />
       )}
     </div>
