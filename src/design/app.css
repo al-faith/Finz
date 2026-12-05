@@ -2434,6 +2434,63 @@
   color: var(--dp-color-ink);
 }
 
+.fz-calendar-nav:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.fz-calendar-head-button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dp-space-2);
+  min-width: 0;
+  min-height: var(--dp-touch-target);
+  padding: 0 var(--dp-space-2);
+  border: var(--dp-border-width) solid transparent;
+  border-radius: var(--dp-radius-sm);
+  background: transparent;
+  color: var(--dp-color-ink);
+}
+
+.fz-calendar-head-button:hover {
+  border-color: var(--dp-color-line);
+  background: var(--dp-color-card);
+}
+
+.fz-calendar-head-button strong {
+  font-size: var(--dp-text-sm);
+  text-align: center;
+}
+
+.fz-calendar-month-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dp-space-2);
+}
+
+.fz-calendar-month {
+  min-height: var(--dp-touch-target);
+  padding: 0 var(--dp-space-2);
+  border: var(--dp-border-width) solid var(--dp-color-line);
+  border-radius: var(--dp-radius-sm);
+  background: var(--dp-color-paper);
+  color: var(--dp-color-ink);
+  font-size: var(--dp-text-sm);
+  font-weight: var(--dp-weight-semibold);
+}
+
+.fz-calendar-month[aria-pressed='true'] {
+  border-color: var(--dp-color-control-active-border);
+  background: var(--dp-color-control-active-bg);
+  color: var(--dp-color-control-active-text);
+}
+
+.fz-calendar-month:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 .fz-calendar-weekdays {
   grid-template-columns: repeat(7, minmax(0, 1fr));
   color: var(--dp-color-muted);

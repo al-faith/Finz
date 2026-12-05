@@ -33,13 +33,20 @@ export function DatePicker({
   const current = dateFromValue(value);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState({ year: current.getFullYear(), month: current.getMonth() });
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpYear, setJumpYear] = useState(current.getFullYear());
+  const currentMonth = today.slice(0, 7);
+  const currentYear = Number(today.slice(0, 4));
   const yesterdayDate = dateFromValue(today);
   yesterdayDate.setDate(yesterdayDate.getDate() - 1);
   const yesterday = localDateString(yesterdayDate);
   const selectedOther = value !== today && value !== yesterday;
 
   function toggleCalendar() {
-    if (!open) setView({ year: current.getFullYear(), month: current.getMonth() });
+    if (!open) {
+      setView({ year: current.getFullYear(), month: current.getMonth() });
+      setJumpOpen(false);
+    }
     setOpen((next) => !next);
   }
 
@@ -54,7 +61,22 @@ export function DatePicker({
       : nextMonth(currentView.year, currentView.month));
   }
 
+  function changeHeader(delta: -1 | 1) {
+    if (jumpOpen) {
+      setJumpYear((year) => (delta === -1 ? year - 1 : Math.min(currentYear, year + 1)));
+      return;
+    }
+    changeMonth(delta);
+  }
+
+  function toggleJump() {
+    if (!jumpOpen) setJumpYear(view.year);
+    setJumpOpen((next) => !next);
+  }
+
   const weeks = calendarGrid(view.year, view.month);
+  const viewMonth = `${view.year}-${String(view.month + 1).padStart(2, '0')}`;
+  const nextDisabled = jumpOpen ? jumpYear >= currentYear : viewMonth >= currentMonth;
 
   return (
     <Stack className="fz-date-picker" gap={2}>
@@ -115,39 +137,86 @@ export function DatePicker({
               </Row>
               <Stack className="fz-calendar" gap={2}>
                 <Row className="fz-calendar-head" justify="space-between" gap={2}>
-                  <button className="fz-calendar-nav" type="button" aria-label="Bulan sebelumnya" onClick={() => changeMonth(-1)}>
+                  <button
+                    className="fz-calendar-nav"
+                    type="button"
+                    aria-label={jumpOpen ? 'Tahun sebelumnya' : 'Bulan sebelumnya'}
+                    onClick={() => changeHeader(-1)}
+                  >
                     <Icon name="back" size={18} />
                   </button>
-                  <strong>{ID_MONTHS[view.month]} {view.year}</strong>
-                  <button className="fz-calendar-nav" type="button" aria-label="Bulan berikutnya" onClick={() => changeMonth(1)}>
+                  <button
+                    className="fz-calendar-head-button"
+                    type="button"
+                    aria-expanded={jumpOpen}
+                    aria-label="Pilih bulan dan tahun"
+                    onClick={toggleJump}
+                  >
+                    <strong>{jumpOpen ? jumpYear : `${ID_MONTHS[view.month]} ${view.year}`}</strong>
+                    <Icon name="calendar" size={15} />
+                  </button>
+                  <button
+                    className="fz-calendar-nav"
+                    type="button"
+                    aria-label={jumpOpen ? 'Tahun berikutnya' : 'Bulan berikutnya'}
+                    disabled={nextDisabled}
+                    onClick={() => {
+                      if (!nextDisabled) changeHeader(1);
+                    }}
+                  >
                     <Icon name="chevron-right" size={18} />
                   </button>
                 </Row>
-                <Grid className="fz-calendar-weekdays" aria-hidden="true">
-                  {ID_WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
-                </Grid>
-                <Stack className="fz-calendar-weeks" gap={1}>
-                  {weeks.map((week) => (
-                    <Grid className="fz-calendar-week" key={week[0].date}>
-                      {week.map((day) => (
+                {jumpOpen ? (
+                  <Grid className="fz-calendar-month-grid">
+                    {ID_MONTHS.map((name, index) => {
+                      const valueKey = `${jumpYear}-${String(index + 1).padStart(2, '0')}`;
+                      return (
                         <button
-                          key={day.date}
-                          className="fz-calendar-day"
+                          key={name}
+                          className="fz-calendar-month"
                           type="button"
-                          data-outside={!day.inMonth}
-                          aria-pressed={day.date === value}
-                          disabled={!day.inMonth || day.date > today}
+                          aria-pressed={jumpYear === view.year && index === view.month}
+                          disabled={valueKey > currentMonth}
                           onClick={() => {
-                            onChange(day.date);
-                            close();
+                            setView({ year: jumpYear, month: index });
+                            setJumpOpen(false);
                           }}
                         >
-                          {day.day}
+                          {name}
                         </button>
-                      ))}
+                      );
+                    })}
+                  </Grid>
+                ) : (
+                  <>
+                    <Grid className="fz-calendar-weekdays" aria-hidden="true">
+                      {ID_WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
                     </Grid>
-                  ))}
-                </Stack>
+                    <Stack className="fz-calendar-weeks" gap={1}>
+                      {weeks.map((week) => (
+                        <Grid className="fz-calendar-week" key={week[0].date}>
+                          {week.map((day) => (
+                            <button
+                              key={day.date}
+                              className="fz-calendar-day"
+                              type="button"
+                              data-outside={!day.inMonth}
+                              aria-pressed={day.date === value}
+                              disabled={!day.inMonth || day.date > today}
+                              onClick={() => {
+                                onChange(day.date);
+                                close();
+                              }}
+                            >
+                              {day.day}
+                            </button>
+                          ))}
+                        </Grid>
+                      ))}
+                    </Stack>
+                  </>
+                )}
               </Stack>
             </>
           )}

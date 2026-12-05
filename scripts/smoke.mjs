@@ -401,6 +401,29 @@ async function runViewport(browser, width, height) {
     await page.locator('.fz-sheet').getByRole('button', { name: /Pilih tanggal/ }).click();
     await page.locator('.fz-sheet-layer-elevated[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
     await page.waitForTimeout(380);
+    await page.locator('.fz-calendar-head-button').click();
+    const calendarJump = await page.evaluate(() => {
+      const grid = document.querySelector('.fz-calendar-month-grid');
+      return {
+        months: document.querySelectorAll('.fz-calendar-month').length,
+        columns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
+        disabled: document.querySelectorAll('.fz-calendar-month:disabled').length,
+        year: document.querySelector('.fz-calendar-head-button strong')?.textContent ?? '',
+      };
+    });
+    record(
+      label,
+      'header kalender membuka grid 3 kolom bulan dan tahun',
+      calendarJump.months === 12
+        && calendarJump.columns === 3
+        && calendarJump.disabled >= 1
+        && calendarJump.year.length === 4,
+      `months=${calendarJump.months}, columns=${calendarJump.columns}, disabled=${calendarJump.disabled}, year=${calendarJump.year}`,
+    );
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-calendar-jump.png`) });
+    await page.locator('.fz-calendar-month', { hasText: 'Oktober' }).click();
+    const jumpResult = await page.locator('.fz-calendar-head-button strong').innerText();
+    record(label, 'memilih bulan dari loncat tahun kembali ke grid hari', jumpResult.includes('Oktober'), `header=${jumpResult}`);
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-tanggal.png`) });
     await page.keyboard.press('Escape');
     await page.waitForTimeout(500);
