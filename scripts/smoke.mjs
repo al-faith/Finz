@@ -241,8 +241,30 @@ async function runViewport(browser, width, height) {
     await clickTab(page, 'Beranda');
     await page.waitForTimeout(250);
 
+    await page.evaluate(() => {
+      const shell = document.querySelector('.fz-shell');
+      if (shell) shell.scrollTop = 240;
+    });
     await clickTab(page, 'Transaksi');
     await page.locator('.fz-history-summary').waitFor({ timeout: 15_000 });
+    const routeMotion = await page.locator('.fz-route').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        name: style.animationName,
+        duration: style.animationDuration,
+        className: element.className,
+      };
+    });
+    record(
+      label,
+      'animasi rute memakai token dan arah kanan',
+      routeMotion.name === 'fz-route-enter'
+        && routeMotion.duration === '0.25s'
+        && routeMotion.className.includes('fz-route-from-right'),
+      `name=${routeMotion.name}, duration=${routeMotion.duration}, class=${routeMotion.className}`,
+    );
+    const routeScrollTop = await page.evaluate(() => document.querySelector('.fz-shell')?.scrollTop ?? -1);
+    record(label, 'scroll kembali ke atas saat pindah tab', routeScrollTop === 0, `scrollTop=${routeScrollTop}`);
     record(label, 'Transaksi menampilkan kartu ringkasan', true);
     const chartCount = await page.locator('.fz-history-chart svg').count();
     record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);

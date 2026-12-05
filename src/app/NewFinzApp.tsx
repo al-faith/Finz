@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createFinanceRepository } from '../data/create-repository';
 import type { CreateTransactionInput, CreateWalletInput, FinanceRepository } from '../data/repository';
 import { AddWalletSheet } from '../components/AddWalletSheet';
@@ -15,6 +15,7 @@ import { SettingsScreen } from '../screens/SettingsScreen';
 import { useAppRoute } from './useAppRoute';
 import { useFinanceSnapshot } from './useFinanceSnapshot';
 import { getInitials } from '../design/format';
+import { slideDirection } from './route-motion';
 import '../design/app.css';
 
 const NAME_PROMPT_KEY = 'finz:name-prompted';
@@ -38,6 +39,8 @@ export default function NewFinzApp() {
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
   const snapshot = useFinanceSnapshot(repository);
   const { route, navigate } = useAppRoute();
+  const routeRef = useRef(route);
+  const direction = slideDirection(routeRef.current, route);
   const [catatOpen, setCatatOpen] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
   const [namePromptOpen, setNamePromptOpen] = useState(false);
@@ -116,6 +119,12 @@ export default function NewFinzApp() {
       window.removeEventListener('orientationchange', resetBaseline);
       root.style.removeProperty('--fz-sen-viewport-height');
     };
+  }, [route]);
+
+  useEffect(() => {
+    routeRef.current = route;
+    const shell = document.querySelector<HTMLElement>('.fz-shell');
+    if (shell) shell.scrollTo({ top: 0, behavior: 'auto' });
   }, [route]);
 
   const loadMonth = useCallback(
@@ -220,44 +229,46 @@ export default function NewFinzApp() {
 
       <div className="fz-shell">
         <main className="fz-main">
-          {route === 'home' && (
-            <HomeScreen
-              data={data}
-              onNavigate={navigate}
-              onCatat={() => setCatatOpen(true)}
-              onSettings={openSettings}
-              onAddWallet={() => setWalletOpen(true)}
-            />
-          )}
-          {route === 'transactions' && (
-            <TransactionsScreen
-              data={data}
-              currentTruncated={snapshot.monthTruncated}
-              loadMonth={loadMonth}
-              onCatat={() => setCatatOpen(true)}
-              onSettings={openSettings}
-              onDeleteTransaction={repository?.actions ? deleteTransaction : undefined}
-            />
-          )}
-          {route === 'sen' && (
-            <SenScreen
-              data={data}
-              keyboardOpen={keyboardOpen}
-              onNavigate={navigate}
-              onCatat={() => setCatatOpen(true)}
-              onSettings={openSettings}
-            />
-          )}
-          {route === 'savings' && <SavingsScreen data={data} onSettings={openSettings} />}
-          {route === 'settings' && (
-            <SettingsScreen
-              data={data}
-              mode={mode}
-              theme={theme}
-              onThemeChange={setTheme}
-              onNavigate={navigate}
-            />
-          )}
+          <div key={route} className={`fz-route fz-route-${direction}`}>
+            {route === 'home' && (
+              <HomeScreen
+                data={data}
+                onNavigate={navigate}
+                onCatat={() => setCatatOpen(true)}
+                onSettings={openSettings}
+                onAddWallet={() => setWalletOpen(true)}
+              />
+            )}
+            {route === 'transactions' && (
+              <TransactionsScreen
+                data={data}
+                currentTruncated={snapshot.monthTruncated}
+                loadMonth={loadMonth}
+                onCatat={() => setCatatOpen(true)}
+                onSettings={openSettings}
+                onDeleteTransaction={repository?.actions ? deleteTransaction : undefined}
+              />
+            )}
+            {route === 'sen' && (
+              <SenScreen
+                data={data}
+                keyboardOpen={keyboardOpen}
+                onNavigate={navigate}
+                onCatat={() => setCatatOpen(true)}
+                onSettings={openSettings}
+              />
+            )}
+            {route === 'savings' && <SavingsScreen data={data} onSettings={openSettings} />}
+            {route === 'settings' && (
+              <SettingsScreen
+                data={data}
+                mode={mode}
+                theme={theme}
+                onThemeChange={setTheme}
+                onNavigate={navigate}
+              />
+            )}
+          </div>
         </main>
 
         {route !== 'sen' && (
