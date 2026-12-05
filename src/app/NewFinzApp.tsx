@@ -19,6 +19,20 @@ import '../design/app.css';
 
 const NAME_PROMPT_KEY = 'finz:name-prompted';
 
+function LoadingScreen({ message, theme, enter }: { message: string; theme: 'light' | 'dark'; enter: boolean }) {
+  return (
+    <div
+      className={`fz-app fz-loading${enter ? ' fz-loading-enter' : ''}`}
+      data-theme={theme}
+      role="status"
+      aria-live="polite"
+    >
+      <span className="fz-brand-mark">F</span>
+      <p>{message}</p>
+    </div>
+  );
+}
+
 export default function NewFinzApp() {
   const [repository, setRepository] = useState<FinanceRepository | null>(null);
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
@@ -30,6 +44,17 @@ export default function NewFinzApp() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [loadingVisible, setLoadingVisible] = useState(false);
+  const loading = !repositoryError && (!repository || snapshot.status === 'loading');
+
+  useEffect(() => {
+    if (!loading) {
+      setLoadingVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoadingVisible(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => {
     let active = true;
@@ -154,39 +179,20 @@ export default function NewFinzApp() {
   }
 
   if (repositoryError) {
-    return (
-      <div className="fz-app fz-loading" data-theme={theme}>
-        <span className="fz-brand-mark">F</span>
-        <p>{repositoryError}</p>
-      </div>
-    );
+    return <LoadingScreen message={repositoryError} theme={theme} enter={false} />;
   }
 
   if (snapshot.status === 'loading') {
-    return (
-      <div className="fz-app fz-loading" data-theme={theme}>
-        <span className="fz-brand-mark">F</span>
-        <p>Memuat data...</p>
-      </div>
-    );
+    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} aria-busy="true" />;
+    return <LoadingScreen message="Memuat data..." theme={theme} enter />;
   }
 
   if (snapshot.status === 'error') {
-    return (
-      <div className="fz-app fz-loading" data-theme={theme}>
-        <span className="fz-brand-mark">F</span>
-        <p>{snapshot.message}</p>
-      </div>
-    );
+    return <LoadingScreen message={snapshot.message} theme={theme} enter={false} />;
   }
 
   if (snapshot.status === 'wipe-pending') {
-    return (
-      <div className="fz-app fz-loading" data-theme={theme}>
-        <span className="fz-brand-mark">F</span>
-        <p>Penghapusan data belum selesai. Muat ulang setelah proses selesai.</p>
-      </div>
-    );
+    return <LoadingScreen message="Penghapusan data belum selesai. Muat ulang setelah proses selesai." theme={theme} enter={false} />;
   }
 
   const data = snapshot.data;
