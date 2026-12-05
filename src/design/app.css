@@ -246,14 +246,41 @@
 }
 
 .fz-home-grid {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--dp-layout-card-gap);
 }
 
+.fz-home-main,
 .fz-home-side {
-  display: grid;
-  gap: var(--dp-layout-card-gap);
-  align-content: start;
+  display: contents;
+}
+
+.fz-home-balance { order: 1; }
+.fz-home-quick { order: 2; }
+.fz-home-month { order: 3; }
+.fz-home-savings { order: 4; }
+.fz-home-budget { order: 5; }
+.fz-home-recent { order: 6; }
+
+.fz-home-side > * {
+  min-width: 0;
+}
+
+.fz-month-row {
+  color: var(--dp-color-muted);
+  font-size: var(--dp-text-sm);
+}
+
+.fz-month-row strong {
+  color: var(--dp-color-ink);
+  font-variant-numeric: var(--dp-font-numeric-variant);
+  white-space: nowrap;
+}
+
+.fz-month-row-total {
+  padding-top: var(--dp-space-2);
+  border-top: var(--dp-border-width) solid var(--dp-color-line);
 }
 
 .fz-card {
@@ -1529,17 +1556,28 @@
   }
 
   .fz-home-grid {
-    grid-template-columns: minmax(0, 1.35fr) minmax(18.75rem, 0.8fr);
-    gap: var(--dp-space-4);
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--dp-layout-card-gap-desktop);
+  }
+
+  .fz-home-main,
+  .fz-home-side {
+    display: grid;
+    gap: var(--dp-layout-card-gap-desktop);
+    align-content: start;
+  }
+
+  .fz-home-side > * {
+    order: initial;
   }
 
   .fz-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .fz-quick-actions {
-    max-width: 40rem;
-  }
+
 
   .fz-tabbar {
     display: none;
@@ -1897,4 +1935,12 @@
 
 .fz-sen-screen {
   gap: 0;
+}
+
+.fz-month-row strong.fz-amount-income {
+  color: var(--dp-color-indigo);
+}
+
+.fz-month-row strong.fz-amount-expense {
+  color: var(--dp-color-bata);
 }

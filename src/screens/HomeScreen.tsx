@@ -1,6 +1,6 @@
 import type { FinanceSnapshot } from '../data/repository';
 import { periodSummary } from '../data/v2/money.ts';
-import { getGreeting, getInitials, formatMoney } from '../design/format';
+import { getGreeting, getInitials, formatMoney, formatMonthYear } from '../design/format';
 import { summarizeSavings } from '../domain/savings';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
@@ -83,7 +83,7 @@ export function HomeScreen({
     );
   }
 
-  const { income, expense } = periodSummary(data.transactions, false, data.today);
+  const { income, expense, cashFlow } = periodSummary(data.transactions, false, data.today);
   const balance = data.wallets.reduce((total, wallet) => total + wallet.balance, 0);
   const savings = summarizeSavings(data.savingsGoals, data.today);
   const hasSavingsTargets = savings.activeCount > 0;
@@ -102,55 +102,57 @@ export function HomeScreen({
         onOpenSettings={onSettings}
       />
 
-      <Stack as="section" className="fz-balance-card fz-number-card" gap={2}>
-        <Row className="fz-card-top">
-          <span className="fz-card-label">Saldo tersedia</span>
-          <span className="fz-card-meta">{data.wallets.length} dompet</span>
-        </Row>
-        <Row className="fz-card-figure" align="baseline" gap={2}>
-          <p className="fz-card-amount">{formatMoney(balance)}</p>
-          {hasSavingsTargets && savings.totalCollected > 0 && (
-            <span className="fz-card-support">Di tabungan {formatMoney(savings.totalCollected)}</span>
-          )}
-        </Row>
-        <Row className="fz-card-bottom fz-balance-foot" justify="space-between">
-          <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong>{formatMoney(income)}</strong></span>
-          <span><i className="fz-dot fz-dot-expense" /> Keluar <strong>{formatMoney(expense)}</strong></span>
-        </Row>
-      </Stack>
-
-      <Grid className="fz-quick-actions" gap={2}>
-        <button className="fz-action-card" type="button" onClick={onCatat}>
-          <span className="fz-icon-tile fz-icon-tile-kunyit"><Icon name="plus" size={20} /></span>
-          <span><strong>Catat transaksi</strong><small>Form manual</small></span>
-        </button>
-        <button className="fz-action-card" type="button" onClick={() => onNavigate('sen')}>
-          <span className="fz-icon-tile fz-icon-tile-soga"><Icon name="chat" size={20} /></span>
-          <span><strong>Tanya Sen</strong><small>Bahas keuanganmu</small></span>
-        </button>
-      </Grid>
-
       <Grid className="fz-home-grid">
-        <Stack as="section" className="fz-card fz-recent-card" gap={2}>
-          <Row className="fz-section-head" align="flex-start" justify="space-between">
-            <Stack gap={1}><p className="fz-eyebrow">Terbaru</p><h2 className="fz-section-title">Transaksi terakhir</h2></Stack>
-            <button className="fz-text-button" type="button" onClick={() => onNavigate('transactions')}>Lihat semua</button>
-          </Row>
-          <Stack className="fz-tx-list">
-            {recent.map((transaction) => (
-              <TransactionRow
-                key={transaction.id}
-                transaction={transaction}
-                category={data.categories.find((item) => item.id === transaction.categoryId)}
-                wallet={data.wallets.find((item) => item.id === transaction.walletId)}
-              />
-            ))}
+        <Stack className="fz-home-main">
+          <Stack as="section" className="fz-balance-card fz-number-card fz-home-balance" gap={2}>
+            <Row className="fz-card-top">
+              <span className="fz-card-label">Saldo tersedia</span>
+              <span className="fz-card-meta">{data.wallets.length} dompet</span>
+            </Row>
+            <Row className="fz-card-figure" align="baseline" gap={2}>
+              <p className="fz-card-amount">{formatMoney(balance)}</p>
+              {hasSavingsTargets && savings.totalCollected > 0 && (
+                <span className="fz-card-support">Di tabungan {formatMoney(savings.totalCollected)}</span>
+              )}
+            </Row>
+            <Row className="fz-card-bottom fz-balance-foot" justify="space-between">
+              <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong>{formatMoney(income)}</strong></span>
+              <span><i className="fz-dot fz-dot-expense" /> Keluar <strong>{formatMoney(expense)}</strong></span>
+            </Row>
+          </Stack>
+
+          <Grid className="fz-quick-actions fz-home-quick" gap={2}>
+            <button className="fz-action-card" type="button" onClick={onCatat}>
+              <span className="fz-icon-tile fz-icon-tile-kunyit"><Icon name="plus" size={20} /></span>
+              <span><strong>Catat transaksi</strong><small>Form manual</small></span>
+            </button>
+            <button className="fz-action-card" type="button" onClick={() => onNavigate('sen')}>
+              <span className="fz-icon-tile fz-icon-tile-soga"><Icon name="chat" size={20} /></span>
+              <span><strong>Tanya Sen</strong><small>Bahas keuanganmu</small></span>
+            </button>
+          </Grid>
+
+          <Stack as="section" className="fz-card fz-recent-card fz-home-recent" gap={2}>
+            <Row className="fz-section-head" align="flex-start" justify="space-between">
+              <Stack gap={1}><p className="fz-eyebrow">Terbaru</p><h2 className="fz-section-title">Transaksi terakhir</h2></Stack>
+              <button className="fz-text-button" type="button" onClick={() => onNavigate('transactions')}>Lihat semua</button>
+            </Row>
+            <Stack className="fz-tx-list">
+              {recent.map((transaction) => (
+                <TransactionRow
+                  key={transaction.id}
+                  transaction={transaction}
+                  category={data.categories.find((item) => item.id === transaction.categoryId)}
+                  wallet={data.wallets.find((item) => item.id === transaction.walletId)}
+                />
+              ))}
+            </Stack>
           </Stack>
         </Stack>
 
         <Stack as="aside" className="fz-home-side">
           {budget && (
-            <Stack as="section" className="fz-card fz-number-card" gap={2}>
+            <Stack as="section" className="fz-card fz-number-card fz-home-budget" gap={2}>
               <Row className="fz-card-top">
                 <span className="fz-card-label">Anggaran bulan ini</span>
                 <span className="fz-percent-pill">{budgetProgress}%</span>
@@ -168,7 +170,7 @@ export function HomeScreen({
           )}
 
           <a
-            className="fz-card fz-number-card fz-savings-snapshot"
+            className="fz-card fz-number-card fz-savings-snapshot fz-home-savings"
             href="/app/tabungan"
             onClick={(event) => {
               event.preventDefault();
@@ -203,6 +205,28 @@ export function HomeScreen({
               </Row>
             </Stack>
           </a>
+
+          <Stack as="section" className="fz-card fz-number-card fz-home-month" gap={2}>
+            <Row className="fz-card-top">
+              <span className="fz-card-label">Bulan ini</span>
+              <span className="fz-card-meta">{formatMonthYear(data.today)}</span>
+            </Row>
+            <h2 className="fz-card-title">Ringkasan arus kas</h2>
+            <Stack gap={2}>
+              <Row className="fz-month-row" justify="space-between" gap={3}>
+                <span>Pemasukan</span>
+                <strong className="fz-amount-income">+{formatMoney(income)}</strong>
+              </Row>
+              <Row className="fz-month-row" justify="space-between" gap={3}>
+                <span>Pengeluaran</span>
+                <strong className="fz-amount-expense">-{formatMoney(expense)}</strong>
+              </Row>
+              <Row className="fz-month-row fz-month-row-total" justify="space-between" gap={3}>
+                <span>Selisih</span>
+                <strong>{formatMoney(cashFlow)}</strong>
+              </Row>
+            </Stack>
+          </Stack>
         </Stack>
       </Grid>
     </Stack>
