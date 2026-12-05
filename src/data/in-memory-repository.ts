@@ -1,4 +1,5 @@
 import { monthKey } from '../design/dates.ts';
+import { monthsInRange } from '../domain/history.ts';
 import { DEMO_MONTHS } from './demo-data.ts';
 import type { FinanceRepository, FinanceSnapshot, MonthTransactions } from './repository.ts';
 
@@ -22,5 +23,16 @@ export class InMemoryFinanceRepository implements FinanceRepository {
     }
     const result = this.months[month];
     return result ? structuredClone(result) : { items: [], truncated: false };
+  }
+
+  async loadRange(from: string, to: string): Promise<MonthTransactions> {
+    const months = monthsInRange(from, to);
+    const entries = await Promise.all(months.map((month) => this.loadMonth(month)));
+    return {
+      items: entries
+        .flatMap((entry) => entry.items)
+        .filter((item) => item.date >= from && item.date <= to),
+      truncated: entries.some((entry) => entry.truncated),
+    };
   }
 }

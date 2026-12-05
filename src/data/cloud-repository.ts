@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 
 import { localDateString, monthKey } from '../design/dates.ts';
+import { monthsInRange } from '../domain/history.ts';
 import { buildSnapshot, toSnapshotTransaction } from './cloud-mapper.ts';
 import type {
   CreateTransactionInput,
@@ -244,6 +245,16 @@ export class CloudRepository implements FinanceRepository {
 
     this.monthCache.set(month, request);
     return request;
+  }
+
+  async loadRange(from: string, to: string): Promise<MonthTransactions> {
+    const entries = await Promise.all(monthsInRange(from, to).map((month) => this.loadMonth(month)));
+    return {
+      items: entries
+        .flatMap((entry) => entry.items)
+        .filter((item) => item.date >= from && item.date <= to),
+      truncated: entries.some((entry) => entry.truncated),
+    };
   }
 
   loadSnapshot(): Promise<FinanceSnapshot> {

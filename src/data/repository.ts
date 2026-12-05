@@ -91,5 +91,6 @@ export interface FinanceRepository {
   readonly actions?: FinanceActions;
   loadSnapshot(): Promise<FinanceSnapshot>;
   loadMonth?(monthKey: string): Promise<MonthTransactions>;
+  loadRange?(from: string, to: string): Promise<MonthTransactions>;
   watch?(listener: (state: FinanceState) => void): () => void;
 }
