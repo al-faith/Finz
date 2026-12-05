@@ -206,6 +206,7 @@ export default function NewFinzApp() {
         active={route}
         displayName={data.profile.displayName}
         initials={initials}
+        mode={mode}
         onNavigate={navigate}
         onCatat={() => setCatatOpen(true)}
         onOpenSettings={openSettings}

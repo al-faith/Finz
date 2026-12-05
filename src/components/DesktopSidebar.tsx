@@ -1,4 +1,5 @@
 import type { AppRoute } from '../app/router';
+import type { FinanceRepositoryMode } from '../data/repository';
 import { Icon, type IconName } from './Icon';
 import { Avatar } from './ui';
 import { Row, Stack } from './layout';
@@ -14,6 +15,7 @@ export function DesktopSidebar({
   active,
   displayName,
   initials,
+  mode,
   onNavigate,
   onCatat,
   onOpenSettings,
@@ -21,6 +23,7 @@ export function DesktopSidebar({
   active: AppRoute;
   displayName: string;
   initials: string;
+  mode: FinanceRepositoryMode;
   onNavigate: (route: AppRoute) => void;
   onCatat: () => void;
   onOpenSettings: () => void;
@@ -60,7 +63,9 @@ export function DesktopSidebar({
           <Stack gap={1}><strong>{displayName}</strong><small>Buka Pengaturan</small></Stack>
           <Icon name="chevron-right" size={16} />
         </button>
-        <p className="fz-sidebar-note">Mode demo: data belum disimpan.</p>
+        <p className="fz-sidebar-note">
+          {mode === 'demo' ? 'Mode demo: data tidak disimpan.' : 'Akun tamu: data tersimpan di akun ini.'}
+        </p>
       </Stack>
     </Stack>
   );
