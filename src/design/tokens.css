@@ -143,6 +143,10 @@
   --dp-duration-fast: 180ms;
   --dp-duration-base: 300ms;
   --dp-ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --dp-motion-fast: 150ms;
+  --dp-motion-base: 250ms;
+  --dp-motion-slow: 320ms;
+  --dp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dp-scrollbar-size: var(--dp-space-2);
   --dp-scrollbar-track: var(--dp-color-paper);
   --dp-scrollbar-thumb: var(--dp-color-line-strong);
