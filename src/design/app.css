@@ -138,6 +138,9 @@
 }
 
 .fz-text-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--dp-touch-target);
   padding: 0;
   border: 0;
   background: none;
@@ -573,7 +576,7 @@
 
 .fz-filter-chip,
 .fz-chip {
-  min-height: 2.25rem;
+  min-height: var(--dp-touch-target);
   padding: 0 var(--dp-space-3);
   border: var(--dp-border-width) solid var(--dp-color-line);
   border-radius: var(--dp-radius-pill);
@@ -995,7 +998,7 @@
 }
 
 .fz-segmented button {
-  min-height: 2.25rem;
+  min-height: var(--dp-touch-target);
   padding: 0 var(--dp-space-3);
   border: var(--dp-border-width) solid transparent;
   border-radius: var(--dp-radius-pill);
