@@ -48,3 +48,28 @@ export function nextMonth(year: number, month: number): { year: number; month: n
   const date = new Date(year, month + 1, 1);
   return { year: date.getFullYear(), month: date.getMonth() };
 }
+
+function parseMonthKey(monthKey: string): { year: number; month: number } {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) throw new TypeError(`Bulan tidak valid: ${monthKey}`);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) throw new TypeError(`Bulan tidak valid: ${monthKey}`);
+  return { year, month };
+}
+
+export function shiftMonth(monthKey: string, delta: number): string {
+  const { year, month } = parseMonthKey(monthKey);
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+export function monthLabel(monthKey: string): string {
+  const { year, month } = parseMonthKey(monthKey);
+  return `${ID_MONTHS[month - 1]} ${year}`;
+}
+
+export function lastMonths(monthKey: string, count: number): string[] {
+  const total = Math.max(0, Math.trunc(count));
+  return Array.from({ length: total }, (_, index) => shiftMonth(monthKey, index - total + 1));
+}
