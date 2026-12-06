@@ -1418,11 +1418,12 @@
 
 .fz-nav-capsule {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   width: 100%;
   height: 4rem;
-  padding: var(--dp-space-2);
+  padding: 0;
   border: var(--dp-border-width) solid var(--dp-color-line);
   border-radius: var(--dp-radius-pill);
   background: var(--dp-color-card);
@@ -1433,33 +1434,41 @@
 .fz-nav-pill {
   position: absolute;
   z-index: 0;
-  top: var(--dp-space-2);
-  bottom: var(--dp-space-2);
-  left: var(--dp-space-2);
-  border-radius: var(--dp-radius-pill);
-  background: var(--dp-color-kunyit-soft);
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 20%;
+  border-radius: 20px;
+  background: transparent;
   pointer-events: none;
+  transform: translateX(calc(var(--nav-index, 0) * 100%));
   transition: transform var(--dp-motion-slow) var(--dp-ease-out);
+}
+
+.fz-nav-pill-inner {
+  position: absolute;
+  inset: 0 4px;
+  border-radius: 16px;
+  background: var(--dp-color-kunyit-soft);
 }
 
 .fz-tab-item {
   position: relative;
   z-index: 1;
   display: flex;
-  flex: 1 1 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--dp-space-1);
+  gap: 2px;
   min-width: 0;
   height: 100%;
-  padding: 0 var(--dp-space-half);
+  padding: 0;
   border: 0;
-  border-radius: var(--dp-radius-pill);
+  border-radius: 20px;
   background: none;
   color: var(--dp-color-muted);
-  font-size: 0.6875rem;
-  font-weight: var(--dp-weight-medium);
+  font-size: 0.625rem;
+  font-weight: var(--dp-weight-semibold);
   line-height: 1;
   white-space: nowrap;
 }
@@ -1467,6 +1476,19 @@
 .fz-tab-item[aria-current='page'] {
   color: var(--dp-color-ink);
   font-weight: var(--dp-weight-semibold);
+}
+
+.fz-tab-label {
+  opacity: 0;
+  font-size: 0.625rem;
+  font-weight: var(--dp-weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  transition: opacity var(--dp-motion-fast) linear;
+}
+
+.fz-tab-item[aria-current='page'] .fz-tab-label {
+  opacity: 1;
 }
 
 .fz-nav-capsule .nav-icon-badge {
@@ -1486,22 +1508,14 @@
 .fz-tab-add {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--dp-space-1);
+  display: grid;
+  place-items: center;
   min-width: 0;
   height: 100%;
   padding: 0;
   border: 0;
   background: none;
   color: var(--dp-color-ink);
-  font-size: 0.6875rem;
-  font-weight: var(--dp-weight-medium);
-  line-height: 1;
-  white-space: nowrap;
 }
 
 .fz-tab-add-icon {
@@ -1509,7 +1523,6 @@
   place-items: center;
   width: 3rem;
   height: 3rem;
-  margin-top: -1rem;
   border: var(--dp-space-1) solid var(--dp-color-paper);
   border-radius: var(--dp-radius-pill);
   background: var(--dp-color-primary-surface);

@@ -134,28 +134,31 @@ async function navMetrics(page) {
   return page.evaluate(() => {
     const capsule = document.querySelector('.fz-nav-capsule');
     const slots = Array.from(capsule?.querySelectorAll('.fz-tab-item, .fz-tab-add') ?? []);
-    const items = slots.filter((slot) => slot.classList.contains('fz-tab-item'));
-    const labelButton = (name) => items.find((item) => item.textContent?.trim() === name);
-    const textWidth = (name) => {
-      const button = labelButton(name);
-      const label = button?.querySelector('.fz-tab-label');
-      return label?.getBoundingClientRect().width ?? 0;
-    };
-    const fits = slots.every((item) => {
-      const label = item.querySelector('.fz-tab-label');
-      if (!label) return false;
-      const itemBox = item.getBoundingClientRect();
-      const labelBox = label.getBoundingClientRect();
-      return labelBox.left >= itemBox.left - 0.5 && labelBox.right <= itemBox.right + 0.5;
-    });
+    const tabs = Array.from(capsule?.querySelectorAll('.fz-tab-item') ?? []);
+    const active = capsule?.querySelector('.fz-tab-item[aria-current="page"]');
     const pill = capsule?.querySelector('.fz-nav-pill');
+    const activeBox = active?.getBoundingClientRect();
+    const pillBox = pill?.getBoundingClientRect();
+    const label = active?.querySelector('.fz-tab-label');
+    const labelBox = label?.getBoundingClientRect();
+    const labelStyle = label ? getComputedStyle(label) : null;
+    const inactiveVisible = tabs
+      .filter((tab) => tab !== active)
+      .some((tab) => {
+        const item = tab.querySelector('.fz-tab-label');
+        return item ? getComputedStyle(item).opacity !== '0' : true;
+      });
     return {
       itemCount: slots.length,
-      itemWidth: items[0]?.getBoundingClientRect().width ?? 0,
-      transaksi: textWidth('Transaksi'),
-      tabungan: textWidth('Tabungan'),
-      fits,
-      pillWidth: pill?.getBoundingClientRect().width ?? 0,
+      activeWidth: activeBox?.width ?? 0,
+      activeLeft: activeBox?.left ?? 0,
+      pillWidth: pillBox?.width ?? 0,
+      pillLeft: pillBox?.left ?? 0,
+      pillHeight: pillBox?.height ?? 0,
+      labelWidth: labelBox?.width ?? 0,
+      labelFontSize: labelStyle ? Number.parseFloat(labelStyle.fontSize) : 0,
+      labelOpacity: labelStyle?.opacity ?? 'missing',
+      inactiveVisible,
       capsuleHeight: capsule?.getBoundingClientRect().height ?? 0,
     };
   });
@@ -189,14 +192,19 @@ async function runViewport(browser, width, height) {
       record(
         label,
         'navigasi lima slot dengan bantalan selebar item',
-        metrics.itemCount === 5 && Math.abs(metrics.pillWidth - metrics.itemWidth) < 1,
-        `item=${metrics.itemWidth.toFixed(2)}px, pill=${metrics.pillWidth.toFixed(2)}px, capsule=${metrics.capsuleHeight.toFixed(0)}px`,
+        metrics.itemCount === 5
+          && Math.abs(metrics.pillWidth - metrics.activeWidth) <= 1
+          && Math.abs(metrics.pillLeft - metrics.activeLeft) <= 1,
+        `item=${metrics.activeWidth.toFixed(2)}px, pill=${metrics.pillWidth.toFixed(2)}px, left=${metrics.pillLeft.toFixed(2)}/${metrics.activeLeft.toFixed(2)}`,
       );
       record(
         label,
-        'label navigasi muat tanpa bersentuhan',
-        metrics.fits,
-        `item=${metrics.itemWidth.toFixed(2)}px, Transaksi=${metrics.transaksi.toFixed(2)}px, Tabungan=${metrics.tabungan.toFixed(2)}px`,
+        'label hanya pada tab aktif dan muat',
+        metrics.labelOpacity === '1'
+          && !metrics.inactiveVisible
+          && metrics.labelWidth <= metrics.pillWidth - 12
+          && metrics.labelFontSize <= 10.5,
+        `label=${metrics.labelWidth.toFixed(2)}px, font=${metrics.labelFontSize}px, opacity=${metrics.labelOpacity}, inactive=${metrics.inactiveVisible}`,
       );
       const scrollInfo = await page.evaluate(() => {
         const shell = document.querySelector('.fz-shell');

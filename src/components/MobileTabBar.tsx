@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+﻿import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { Icon, type IconName } from './Icon';
 import type { AppRoute } from '../app/router';
-import { clampNavDx, pillOffset } from '../app/nav-motion';
+import { clampNavDx, navIndex } from '../app/nav-motion';
 import {
   NAV_AUTO_COLLAPSE_MS,
   nextNavState,
@@ -15,13 +15,6 @@ const ITEMS: Array<{ route: AppRoute; label: string; icon: IconName }> = [
   { route: 'sen', label: 'Sen', icon: 'chat' },
   { route: 'savings', label: 'Tabungan', icon: 'target' },
 ];
-
-const ACTIVE_INDEX: Partial<Record<AppRoute, number>> = {
-  home: 0,
-  transactions: 1,
-  sen: 3,
-  savings: 4,
-};
 
 export function MobileTabBar({
   screen,
@@ -42,18 +35,16 @@ export function MobileTabBar({
 }) {
   const [state, setState] = useState<NavState>(screen === 'sen' ? 'collapsed' : 'expanded');
   const [interaction, setInteraction] = useState(0);
-  const [itemWidth, setItemWidth] = useState(0);
   const stateRef = useRef(state);
   const previousState = useRef(state);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const firstTabRef = useRef<HTMLButtonElement>(null);
   const triggerLayerRef = useRef<HTMLDivElement>(null);
   const capsuleLayerRef = useRef<HTMLDivElement>(null);
 
   stateRef.current = state;
   const expanded = state === 'expanded';
-  const activeIndex = ACTIVE_INDEX[active] ?? 0;
-  const pillVisible = active !== 'settings' && itemWidth > 0;
+  const activeIndex = navIndex(active);
+  const pillVisible = activeIndex !== null;
 
   function measureDx() {
     const layer = capsuleLayerRef.current;
@@ -70,22 +61,6 @@ export function MobileTabBar({
     stateRef.current = next;
     setState(next);
   }
-
-  useLayoutEffect(() => {
-    const measure = () => {
-      const width = firstTabRef.current?.getBoundingClientRect().width ?? 0;
-      if (width > 0) setItemWidth(width);
-    };
-    measure();
-    const target = firstTabRef.current;
-    const observer = target ? new ResizeObserver(measure) : null;
-    if (target && observer) observer.observe(target);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, []);
 
   useEffect(() => {
     setState(screen === 'sen' ? 'collapsed' : 'expanded');
@@ -107,7 +82,7 @@ export function MobileTabBar({
     previousState.current = state;
     if (previous === state) return;
     if (state === 'expanded') {
-      window.requestAnimationFrame(() => firstTabRef.current?.focus());
+      window.requestAnimationFrame(() => capsuleLayerRef.current?.querySelector<HTMLButtonElement>('.fz-tab-item')?.focus());
       return;
     }
     if (capsuleLayerRef.current?.contains(document.activeElement)) {
@@ -197,32 +172,22 @@ export function MobileTabBar({
     <nav
       className="fz-nav-capsule"
       aria-label="Navigasi utama"
+      style={{ '--nav-index': activeIndex ?? 0 } as CSSProperties}
       onPointerDown={noteInteraction}
       onKeyDown={noteInteraction}
       onFocusCapture={noteInteraction}
     >
-      {pillVisible && (
-        <span
-          className="fz-nav-pill"
-          aria-hidden="true"
-          style={{
-            width: `${itemWidth}px`,
-            transform: `translateX(${pillOffset(activeIndex, itemWidth)}px)`,
-          }}
-        />
-      )}
+      {pillVisible && <span className="fz-nav-pill" aria-hidden="true"><span className="fz-nav-pill-inner" /></span>}
       {ITEMS.slice(0, 2).map((item) => (
         <NavTab
           key={item.route}
           item={item}
           active={active}
           onSelect={select}
-          firstRef={firstTabRef}
         />
       ))}
-      <button className="fz-tab-add fz-nav-catat" type="button" onClick={openCatat}>
+      <button className="fz-tab-add fz-nav-catat" type="button" aria-label="Catat transaksi" onClick={openCatat}>
         <span className="fz-tab-add-icon"><Icon name="plus" size={22} /></span>
-        <span className="fz-tab-label">Catat</span>
       </button>
       {ITEMS.slice(2).map((item) => (
         <NavTab
@@ -230,7 +195,6 @@ export function MobileTabBar({
           item={item}
           active={active}
           onSelect={select}
-          firstRef={firstTabRef}
         />
       ))}
     </nav>
@@ -266,19 +230,17 @@ function NavTab({
   item,
   active,
   onSelect,
-  firstRef,
 }: {
   item: { route: AppRoute; label: string; icon: IconName };
   active: AppRoute;
   onSelect: (route: AppRoute) => void;
-  firstRef: RefObject<HTMLButtonElement | null>;
 }) {
   const current = active === item.route;
   return (
     <button
-      ref={item.route === ITEMS[0].route ? firstRef : undefined}
       className="fz-tab-item"
       type="button"
+      aria-label={item.label}
       aria-current={current ? 'page' : undefined}
       onClick={() => onSelect(item.route)}
     >
