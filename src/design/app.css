@@ -817,13 +817,19 @@
 .fz-sen-dock {
   position: relative;
   flex-shrink: 0;
-  padding: 0 var(--dp-space-4) var(--dp-space-2);
+  padding: 0 0 var(--dp-space-2);
   background: var(--dp-color-paper);
 }
 
 .fz-sen-composer {
   display: grid;
   gap: var(--dp-space-2);
+}
+
+.fz-sen-composer .fz-composer-box {
+  height: 3.25rem;
+  min-height: 3.25rem;
+  padding-block: 0;
 }
 
 .fz-composer-box {
@@ -1538,7 +1544,7 @@
 .fz-nav-sen-row {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--dp-space-3);
   min-height: var(--dp-touch-target);
   padding: 0 var(--dp-space-4);
@@ -1559,6 +1565,11 @@
     visibility 0s linear 0s;
 }
 
+.fz-mobile-nav-sen .fz-nav-trigger {
+  width: 3.25rem;
+  height: 3.25rem;
+}
+
 .fz-mobile-nav-sen[data-state='expanded'] .fz-nav-trigger-layer {
   opacity: 0;
   visibility: hidden;
@@ -1572,7 +1583,7 @@
 .fz-mobile-nav-sen .fz-nav-capsule-layer {
   position: absolute;
   right: auto;
-  bottom: var(--dp-space-2);
+  bottom: calc(100% + var(--dp-space-3));
   left: 50%;
   width: min(calc(100% - var(--dp-space-8)), 25rem);
   transform: translateX(-50%) scale(1);
@@ -1593,14 +1604,10 @@
 }
 
 .fz-mobile-nav-sen[data-state='expanded'] .fz-nav-composer-layer {
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(var(--dp-space-2));
-  pointer-events: none;
-  transition:
-    opacity var(--dp-motion-base) var(--dp-ease-out),
-    transform var(--dp-motion-base) var(--dp-ease-out),
-    visibility 0s linear var(--dp-motion-base);
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
 }
 
 .fz-keyboard-open .fz-mobile-nav-sen .fz-nav-trigger-layer,

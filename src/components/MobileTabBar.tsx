@@ -211,8 +211,8 @@ export function MobileTabBar({
         <div className="fz-nav-sen-row">
           <div ref={triggerLayerRef} className="fz-nav-trigger-layer">{trigger}</div>
           <div className="fz-nav-composer-layer">{children}</div>
-          <div ref={capsuleLayerRef} className="fz-nav-capsule-layer">{capsule}</div>
         </div>
+        <div ref={capsuleLayerRef} className="fz-nav-capsule-layer">{capsule}</div>
       </div>
     );
   }

@@ -483,6 +483,60 @@ async function runViewport(browser, width, height) {
     await clickTab(page, 'Sen');
     await page.waitForTimeout(250);
     record(label, 'tanpa overflow horizontal Sen', await hasNoOverflow(page));
+    if (width < 900) {
+      const composerMetrics = await page.evaluate(() => {
+        const trigger = document.querySelector('.fz-mobile-nav-sen .fz-nav-trigger');
+        const box = document.querySelector('.fz-sen-composer .fz-composer-box');
+        const triggerBox = trigger?.getBoundingClientRect();
+        const boxBox = box?.getBoundingClientRect();
+        const layer = trigger?.closest('.fz-nav-trigger-layer');
+        return {
+          triggerLeft: triggerBox?.left ?? 0,
+          triggerHeight: triggerBox?.height ?? 0,
+          boxHeight: boxBox?.height ?? 0,
+          gap: boxBox && triggerBox ? boxBox.left - triggerBox.right : 0,
+          centerDelta: boxBox && triggerBox
+            ? Math.abs((boxBox.top + boxBox.height / 2) - (triggerBox.top + triggerBox.height / 2))
+            : 999,
+          clipped: layer ? getComputedStyle(layer).overflow === 'hidden' : true,
+        };
+      });
+      record(
+        label,
+        'composer Sen sejajar dengan lingkaran 52px',
+        composerMetrics.triggerLeft >= 16
+          && Math.abs(composerMetrics.triggerHeight - 52) <= 1
+          && Math.abs(composerMetrics.boxHeight - 52) <= 1
+          && Math.abs(composerMetrics.gap - 12) <= 1
+          && composerMetrics.centerDelta <= 1
+          && !composerMetrics.clipped,
+        `left=${composerMetrics.triggerLeft.toFixed(2)}, circle=${composerMetrics.triggerHeight.toFixed(2)}, input=${composerMetrics.boxHeight.toFixed(2)}, gap=${composerMetrics.gap.toFixed(2)}, center=${composerMetrics.centerDelta.toFixed(2)}`,
+      );
+
+      await page.locator('.fz-mobile-nav-sen .fz-nav-trigger').click();
+      await page.waitForTimeout(450);
+      const expandedMetrics = await page.evaluate(() => {
+        const capsule = document.querySelector('.fz-mobile-nav-sen .fz-nav-capsule');
+        const box = document.querySelector('.fz-sen-composer .fz-composer-box');
+        const composer = document.querySelector('.fz-nav-composer-layer');
+        const capsuleBox = capsule?.getBoundingClientRect();
+        const boxBox = box?.getBoundingClientRect();
+        return {
+          capsuleBottom: capsuleBox?.bottom ?? 0,
+          boxTop: boxBox?.top ?? 0,
+          gap: capsuleBox && boxBox ? boxBox.top - capsuleBox.bottom : -999,
+          composerOpacity: composer ? getComputedStyle(composer).opacity : '0',
+        };
+      });
+      record(
+        label,
+        'navigasi Sen terbuka di atas composer',
+        Math.abs(expandedMetrics.gap - 12) <= 1
+          && expandedMetrics.capsuleBottom <= expandedMetrics.boxTop + 1
+          && expandedMetrics.composerOpacity === '1',
+        `gap=${expandedMetrics.gap.toFixed(2)}, capsuleBottom=${expandedMetrics.capsuleBottom.toFixed(2)}, composerTop=${expandedMetrics.boxTop.toFixed(2)}, opacity=${expandedMetrics.composerOpacity}`,
+      );
+    }
     const capabilityLayout = await page.evaluate(() => {
       const grid = document.querySelector('.fz-capability-grid');
       const cards = Array.from(document.querySelectorAll('.fz-capability-card'));
