@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { Avatar } from './ui';
 import { Row, Stack } from './layout';
 
@@ -8,14 +7,12 @@ export function PageHeader({
   description,
   initials,
   onOpenSettings,
-  action,
 }: {
   eyebrow: string;
   title: string;
   description?: string;
   initials: string;
   onOpenSettings: () => void;
-  action?: ReactNode;
 }) {
   return (
     <Row as="header" className="fz-page-header" align="flex-start">
@@ -25,7 +22,6 @@ export function PageHeader({
         {description && <p className="fz-page-description">{description}</p>}
       </Stack>
       <Row className="fz-page-actions" gap={2}>
-        {action}
         <Avatar onClick={onOpenSettings}>{initials}</Avatar>
       </Row>
     </Row>

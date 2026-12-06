@@ -117,6 +117,31 @@ async function hasNoOverflow(page) {
   return page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 }
 
+async function countVisibleCatat(page) {
+  return page.evaluate(() => Array.from(document.querySelectorAll('button')).filter((button) => {
+    const name = (button.getAttribute('aria-label') ?? button.textContent ?? '').trim();
+    const style = getComputedStyle(button);
+    return (name === 'Catat' || name === 'Catat transaksi')
+      && button.getClientRects().length > 0
+      && style.display !== 'none'
+      && style.visibility !== 'hidden';
+  }).length);
+}
+
+async function openCatat(page) {
+  const sidebar = page.locator('.fz-sidebar-catat');
+  if (await sidebar.isVisible()) {
+    await sidebar.click();
+    return;
+  }
+  const nav = page.locator('.fz-mobile-nav-overlay');
+  if ((await nav.getAttribute('data-state')) !== 'expanded') {
+    await page.locator('.fz-nav-trigger').click();
+    await page.waitForTimeout(150);
+  }
+  await page.locator('.fz-nav-catat').click();
+}
+
 async function clickTab(page, label) {
   const sidebar = page.locator('.fz-sidebar-nav');
   if (await sidebar.isVisible()) {
@@ -255,6 +280,13 @@ async function runViewport(browser, width, height) {
     });
     await clickTab(page, 'Transaksi');
     await page.locator('.fz-history-stats').waitFor({ timeout: 15_000 });
+    const catatCount = await countVisibleCatat(page);
+    record(
+      label,
+      'tombol Catat di header tidak berulang',
+      catatCount === 1,
+      `visible=${catatCount}`,
+    );
     const routeMotion = await page.locator('.fz-route').evaluate((element) => {
       const style = getComputedStyle(element);
       return {
@@ -385,7 +417,7 @@ async function runViewport(browser, width, height) {
       await page.waitForTimeout(400);
     }
 
-    await page.locator('.fz-header-catat').click();
+    await openCatat(page);
     await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
     await page.waitForTimeout(380);
     const sheetMotion = await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').evaluate((sheet) => {
@@ -450,7 +482,10 @@ async function runViewport(browser, width, height) {
     await page.waitForTimeout(500);
     const allClosed = await page.locator('.fz-sheet-layer').count();
     record(label, 'Escape menutup lembar Catat', allClosed === 0, `sheets=${allClosed}`);
-    const restoredToCatat = await page.evaluate(() => document.activeElement?.classList.contains('fz-header-catat') ?? false);
+    const restoredToCatat = await page.evaluate(() => {
+      const classes = document.activeElement?.classList;
+      return Boolean(classes?.contains('fz-nav-catat') || classes?.contains('fz-sidebar-catat'));
+    });
     record(label, 'fokus kembali ke pemicu Catat', restoredToCatat);
 
     await page.locator('.fz-month-picker-label').click();

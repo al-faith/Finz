@@ -333,11 +333,6 @@ export function TransactionsScreen({
         description="Riwayat dan analisis periode"
         initials={getInitials(data.profile.displayName)}
         onOpenSettings={onSettings}
-        action={(
-          <button className="fz-primary-button fz-header-catat" type="button" onClick={onCatat}>
-            <Icon name="plus" size={17} /> Catat
-          </button>
-        )}
       />
 
       <Stack className="fz-period-bar" gap={3}>
