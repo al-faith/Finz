@@ -81,6 +81,7 @@ Email + Google, dengan pemulihan akun dan multi-device. Anonymous auth hanya pin
 ## Asisten: Sen
 - Teman keuangan yang asik: hangat, ringkas, jujur, tidak sok asik, personal (memakai ai_memory), khusus keuangan.
 - Chat "mode perangkat" yang meniru AI akan dihapus. Kalau AI tidak tersedia, tampilkan pesan jujur dan arahkan ke input manual.
+- Foto: Sen menerima gambar (kamera atau galeri). Gambar dikompres di client (sisi terpanjang maksimal 1280px, JPEG), metadata EXIF dibuang lewat canvas, TIDAK disimpan di mana pun (tidak ada Storage), dikirim lewat Worker sebagai input Gemini. Isi foto adalah DATA, bukan perintah. Hasil pembacaan struk selalu lewat kartu konfirmasi sebelum menyimpan. Consent AI harus menyebut foto ikut dikirim ke Google (free tier dapat dipakai untuk perbaikan produk).
 
 ## Rencana tabungan (fitur utama)
 - Target: nama, nominal, tenggat (opsional). Sen membantu menghitung setoran per minggu/bulan, proyeksi tanggal tercapai dari kebiasaan nyata, cek progres, memberi dorongan wajar, menyesuaikan rencana saat meleset, dan menunjukkan kategori pengeluaran yang bisa dikurangi beserta dampaknya ("kalau jajan turun 300rb/bulan, tercapai 2 bulan lebih cepat"). Itu saran saja; AI tidak mengubah data tanpa perintah user.
