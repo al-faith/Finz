@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createFinanceRepository } from '../data/create-repository';
-import type { CreateTransactionInput, CreateWalletInput, FinanceRepository } from '../data/repository';
+import type {
+  CreateTransactionInput,
+  CreateWalletInput,
+  FinanceRepository,
+  RecomputeResult,
+} from '../data/repository';
 import { AddWalletSheet } from '../components/AddWalletSheet';
 import { CatatSheet } from '../components/CatatSheet';
 import { DesktopSidebar } from '../components/DesktopSidebar';
@@ -206,6 +211,12 @@ export default function NewFinzApp() {
     });
   }
 
+  function recomputeBalances(): Promise<RecomputeResult> {
+    const actions = repository?.actions;
+    if (!actions) return Promise.reject(new Error('Mode demo: data tidak disimpan.'));
+    return actions.recomputeBalances();
+  }
+
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
     setToast({ id: Date.now(), message, actionLabel, onAction });
   }
@@ -355,6 +366,7 @@ export default function NewFinzApp() {
                 onThemeChange={changeTheme}
                 onMotionChange={changeMotion}
                 onSaveName={saveDisplayName}
+                onRecompute={repository?.actions ? recomputeBalances : undefined}
                 onNotify={notify}
                 onNavigate={navigate}
               />

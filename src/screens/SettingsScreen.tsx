@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 import { Row, Stack } from '../components/layout';
 import { Sheet } from '../components/Sheet';
 import { Avatar } from '../components/ui';
-import type { FinanceRepositoryMode, FinanceSnapshot } from '../data/repository';
+import type { FinanceRepositoryMode, FinanceSnapshot, RecomputeResult } from '../data/repository';
 import { getInitials } from '../design/format';
 import pkg from '../../package.json';
 
@@ -38,13 +38,14 @@ export function SettingsScreen({
   onThemeChange: (theme: ThemePreference) => void;
   onMotionChange: (motion: MotionPreference) => void;
   onSaveName: (name: string) => void;
-  onRecompute?: () => void;
+  onRecompute?: () => Promise<RecomputeResult>;
   onExport?: () => void;
   onWipe?: () => void;
   onNotify: (message: string) => void;
   onNavigate: (route: AppRoute) => void;
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
+  const [recomputeOpen, setRecomputeOpen] = useState(false);
 
   function runDataAction(action?: () => void) {
     if (mode === 'demo') {
@@ -121,7 +122,17 @@ export function SettingsScreen({
           <h2 className="fz-section-title">Datamu</h2>
         </Stack>
         <Stack className="fz-settings-rows">
-          <button className="fz-settings-row" type="button" onClick={() => runDataAction(onRecompute)}>
+          <button
+            className="fz-settings-row"
+            type="button"
+            onClick={() => {
+              if (mode === 'demo') {
+                dataNotice(onNotify);
+                return;
+              }
+              if (onRecompute) setRecomputeOpen(true);
+            }}
+          >
             <span className="fz-settings-row-icon"><Icon name="chart" size={18} /></span>
             <span className="fz-settings-row-copy">
               <strong>Hitung ulang saldo</strong>
@@ -178,7 +189,77 @@ export function SettingsScreen({
           }}
         />
       )}
+
+      {recomputeOpen && onRecompute && (
+        <RecomputeSheet
+          manyTransactions={data.transactions.length >= 200}
+          onClose={() => setRecomputeOpen(false)}
+          onRun={onRecompute}
+          onNotify={onNotify}
+        />
+      )}
     </Stack>
+  );
+}
+
+function RecomputeSheet({
+  manyTransactions,
+  onClose,
+  onRun,
+  onNotify,
+}: {
+  manyTransactions: boolean;
+  onClose: () => void;
+  onRun: () => Promise<RecomputeResult>;
+  onNotify: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  async function run(close: (after?: () => void) => void) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const result = await onRun();
+      close(() => onNotify(result.adjusted === 0 ? 'Saldo sudah benar.' : `${result.adjusted} dompet diperbarui.`));
+    } catch {
+      setBusy(false);
+      setNotice('Saldo belum bisa dihitung ulang. Coba lagi.');
+    }
+  }
+
+  return (
+    <Sheet onClose={onClose} labelledBy="fz-recompute-title">
+      {(close) => (
+        <>
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Data</p>
+              <h2 className="fz-display" id="fz-recompute-title">Hitung ulang saldo</h2>
+            </Stack>
+            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+              <Icon name="close" size={20} />
+            </button>
+          </Row>
+
+          <Stack className="fz-sheet-body" gap={3}>
+            <p className="fz-settings-copy">Saldo semua dompet akan dihitung ulang dari seluruh transaksi aktif.</p>
+            {manyTransactions && (
+              <p className="fz-form-warning">Akun ini punya banyak transaksi; proses bisa memakan waktu sebentar.</p>
+            )}
+            {notice && <p className="fz-form-notice">{notice}</p>}
+          </Stack>
+
+          <Stack as="footer" className="fz-sheet-footer">
+            <button className="fz-primary-button" type="button" disabled={busy} onClick={() => void run(close)}>
+              {busy ? 'Menghitung...' : 'Hitung ulang'}
+            </button>
+            <button className="fz-secondary-button" type="button" disabled={busy} onClick={() => close()}>Batal</button>
+          </Stack>
+        </>
+      )}
+    </Sheet>
   );
 }
 
