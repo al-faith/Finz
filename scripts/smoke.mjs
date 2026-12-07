@@ -170,7 +170,11 @@ async function clickTab(page, label) {
 
 async function navMetrics(page) {
   return page.evaluate(() => {
-    const capsule = document.querySelector('.fz-nav-capsule');
+    const capsules = Array.from(document.querySelectorAll('.fz-nav-capsule'));
+    const capsule = capsules.find((element) => {
+      const style = getComputedStyle(element);
+      return element.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+    }) ?? capsules[0];
     const slots = Array.from(capsule?.querySelectorAll('.fz-tab-item, .fz-tab-add') ?? []);
     const tabs = Array.from(capsule?.querySelectorAll('.fz-tab-item') ?? []);
     const active = capsule?.querySelector('.fz-tab-item[aria-current="page"]');
@@ -196,6 +200,7 @@ async function navMetrics(page) {
       labelWidth: labelBox?.width ?? 0,
       labelFontSize: labelStyle ? Number.parseFloat(labelStyle.fontSize) : 0,
       labelOpacity: labelStyle?.opacity ?? 'missing',
+      labelText: label?.textContent?.trim() ?? '',
       inactiveVisible,
       capsuleHeight: capsule?.getBoundingClientRect().height ?? 0,
     };
@@ -224,6 +229,41 @@ async function runViewport(browser, width, height) {
     record(label, 'tanpa pageerror', pageErrors.length === 0, pageErrors.join(' | '));
     record(label, 'tanpa console.error', consoleErrors.length === 0, consoleErrors.join(' | '));
     record(label, 'tanpa overflow horizontal Beranda', await hasNoOverflow(page));
+
+    if (width <= 430) {
+      const tabRoutes = [
+        ['/app', 'Beranda'],
+        ['/app/transaksi', 'Transaksi'],
+        ['/app/sen', 'Sen'],
+        ['/app/tabungan', 'Tabungan'],
+      ];
+      for (const [route, tab] of tabRoutes) {
+        await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
+        await page.waitForTimeout(350);
+        const nav = page.locator(route === '/app/sen' ? '.fz-mobile-nav-sen' : '.fz-mobile-nav');
+        if ((await nav.getAttribute('data-state')) !== 'expanded') {
+          await nav.locator('.fz-nav-trigger').click();
+          await page.waitForTimeout(200);
+        }
+        const state = await nav.getAttribute('data-state');
+        const metrics = await navMetrics(page);
+        record(
+          label,
+          `navigasi tab ${tab} terbuka dan pill mengikuti item`,
+          state === 'expanded'
+            && metrics.itemCount === 5
+            && metrics.pillHeight >= 44
+            && metrics.labelText === tab
+            && Math.abs(metrics.pillWidth - metrics.activeWidth) <= 1
+            && Math.abs(metrics.pillLeft - metrics.activeLeft) <= 1
+            && metrics.labelWidth <= metrics.pillWidth - 12
+            && metrics.labelFontSize <= 10.5,
+          `state=${state}, tab=${metrics.labelText}, item=${metrics.activeWidth.toFixed(2)}px, pill=${metrics.pillWidth.toFixed(2)}px, left=${metrics.pillLeft.toFixed(2)}/${metrics.activeLeft.toFixed(2)}, height=${metrics.pillHeight.toFixed(2)}, label=${metrics.labelWidth.toFixed(2)}px/${metrics.labelFontSize}px`,
+        );
+      }
+      await page.goto(`${BASE_URL}/app`, { waitUntil: 'networkidle' });
+      await page.getByText(/Halo,/).first().waitFor({ timeout: 15_000 });
+    }
 
     if (width < 900) {
       const metrics = await navMetrics(page);
@@ -281,6 +321,24 @@ async function runViewport(browser, width, height) {
       const expanded = await page.locator('.fz-mobile-nav').getAttribute('data-state');
       record(label, 'navigasi terbuka lewat lingkaran', expanded === 'expanded', `state=${expanded}`);
     }
+
+    for (const [route, screen] of [
+      ['/app/transaksi', 'Transaksi'],
+      ['/app/tabungan', 'Tabungan'],
+      ['/app/pengaturan', 'Pengaturan'],
+    ]) {
+      await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
+      await page.waitForTimeout(500);
+      const visibleCatat = await countVisibleCatat(page);
+      record(
+        label,
+        `tombol Catat tunggal di ${screen}`,
+        visibleCatat === 1,
+        `visible=${visibleCatat}`,
+      );
+    }
+    await page.goto(`${BASE_URL}/app`, { waitUntil: 'networkidle' });
+    await page.getByText(/Halo,/).first().waitFor({ timeout: 15_000 });
 
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-beranda.png`) });
 
@@ -343,20 +401,20 @@ async function runViewport(browser, width, height) {
     record(
       label,
       'kartu angka 2 kolom di HP dan 4 kolom di desktop',
-      label.startsWith('1280') ? historyLayout.columns === 4 : historyLayout.columns === 2,
+      width >= 640 ? historyLayout.columns === 4 : historyLayout.columns === 2,
       `columns=${historyLayout.columns}`,
     );
     record(
       label,
       'grafik utama tinggi 160px di HP dan 200px di desktop',
-      historyLayout.chartHeight === (label.startsWith('1280') ? 200 : 160),
+      historyLayout.chartHeight === (width >= 1024 ? 200 : 160),
       `height=${historyLayout.chartHeight}`,
     );
     record(
       label,
       'status tampil sekali dan Keborosan hanya desktop',
-      (label.startsWith('1280') && historyLayout.statusDisplay === 'none' && historyLayout.thriftDisplay !== 'none')
-        || (!label.startsWith('1280') && historyLayout.statusDisplay !== 'none' && historyLayout.thriftDisplay === 'none'),
+      (width >= 1024 && historyLayout.statusDisplay === 'none' && historyLayout.thriftDisplay !== 'none')
+        || (width < 1024 && historyLayout.statusDisplay !== 'none' && historyLayout.thriftDisplay === 'none'),
       `status=${historyLayout.statusDisplay}, thrift=${historyLayout.thriftDisplay}`,
     );
     record(
@@ -368,6 +426,87 @@ async function runViewport(browser, width, height) {
     const chartCount = await page.locator('.fz-history-chart svg').count();
     record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
     record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));
+
+    if (width >= 1024) {
+      const desktopLayout = await page.evaluate(() => {
+        const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+        const screen = document.querySelector('.fz-history-screen');
+        const period = rect('.fz-period-control');
+        const stats = rect('.fz-history-stats');
+        const chart = rect('.fz-history-chart');
+        const list = rect('.fz-history-list');
+        const thrift = rect('.fz-history-thrift');
+        const gap = screen ? Number.parseFloat(getComputedStyle(screen).rowGap) || 0 : 0;
+        return {
+          periodTop: period?.top ?? 0,
+          statsTop: stats?.top ?? 0,
+          chartTop: chart?.top ?? 0,
+          statsLeft: stats?.left ?? 0,
+          chartLeft: chart?.left ?? 0,
+          listLeft: list?.left ?? 0,
+          statsRight: stats?.right ?? 0,
+          thriftRight: thrift?.right ?? 0,
+          periodWidth: period?.width ?? 0,
+          chartListGap: chart && list ? list.top - chart.bottom : 999,
+          gridGap: gap,
+        };
+      });
+      record(
+        label,
+        'Riwayat desktop bertumpuk periode-angka-grafik',
+        desktopLayout.periodTop < desktopLayout.statsTop
+          && desktopLayout.statsTop < desktopLayout.chartTop
+          && Math.abs(desktopLayout.chartLeft - desktopLayout.statsLeft) <= 1
+          && Math.abs(desktopLayout.listLeft - desktopLayout.statsLeft) <= 1
+          && Math.abs(desktopLayout.thriftRight - desktopLayout.statsRight) <= 1
+          && desktopLayout.periodWidth <= 420
+          && desktopLayout.gridGap <= 32
+          && desktopLayout.chartListGap <= 48,
+        `top=${desktopLayout.periodTop.toFixed(1)}/${desktopLayout.statsTop.toFixed(1)}/${desktopLayout.chartTop.toFixed(1)}, left=${desktopLayout.chartLeft.toFixed(1)}/${desktopLayout.statsLeft.toFixed(1)}/${desktopLayout.listLeft.toFixed(1)}, right=${desktopLayout.thriftRight.toFixed(1)}/${desktopLayout.statsRight.toFixed(1)}, period=${desktopLayout.periodWidth.toFixed(1)}, gap=${desktopLayout.gridGap}/${desktopLayout.chartListGap.toFixed(1)}`,
+      );
+    }
+
+    const sizeMetrics = await page.evaluate(() => {
+      const visible = (element) => element && element.getClientRects().length > 0
+        && getComputedStyle(element).display !== 'none'
+        && getComputedStyle(element).visibility !== 'hidden';
+      const title = document.querySelector('.fz-page-header .fz-display');
+      const chips = Array.from(document.querySelectorAll('.fz-chip, .fz-filter-chip, .fz-status-chip')).filter(visible);
+      const buttons = Array.from(document.querySelectorAll('button')).filter((button) => {
+        const name = (button.getAttribute('aria-label') ?? button.textContent ?? '').trim();
+        return visible(button) && (name === 'Catat' || name === 'Catat transaksi' || name === 'Simpan transaksi');
+      }).map((button) => {
+        const icon = button.classList.contains('fz-tab-add') ? button.querySelector('.fz-tab-add-icon') : null;
+        return {
+          name: (button.getAttribute('aria-label') ?? button.textContent ?? '').trim(),
+          height: (icon ?? button).getBoundingClientRect().height,
+        };
+      });
+      return {
+        titleSize: title ? Number.parseFloat(getComputedStyle(title).fontSize) : 0,
+        chipHeight: chips.length ? Math.max(...chips.map((chip) => chip.getBoundingClientRect().height)) : 0,
+        buttons,
+      };
+    });
+    record(
+      label,
+      'judul halaman HP maksimal 26px',
+      width >= 768 || sizeMetrics.titleSize <= 26,
+      `font=${sizeMetrics.titleSize}px`,
+    );
+    record(
+      label,
+      'tinggi chip maksimal 40px',
+      sizeMetrics.chipHeight <= 40,
+      `height=${sizeMetrics.chipHeight.toFixed(1)}`,
+    );
+    record(
+      label,
+      'tombol Catat dan Simpan 44-52px',
+      sizeMetrics.buttons.length > 0
+        && sizeMetrics.buttons.every((button) => button.height >= 44 && button.height <= 52),
+      `buttons=${sizeMetrics.buttons.map((button) => `${button.name}:${button.height.toFixed(1)}`).join(',')}`,
+    );
 
     const periodMainCount = await page.locator('.fz-period-main').count();
     const periodModesCount = await page.locator('.fz-period-modes').count();
@@ -473,6 +612,7 @@ async function runViewport(browser, width, height) {
         sheetHeight: sheetRect.height,
         viewportHeight: window.innerHeight,
         saveVisible: Boolean(saveRect && saveRect.top >= sheetRect.top && saveRect.bottom <= sheetRect.bottom + 1),
+        saveHeight: saveRect?.height ?? 0,
         bodyScroll: body ? body.scrollHeight - body.clientHeight : -1,
       };
     });
@@ -480,8 +620,10 @@ async function runViewport(browser, width, height) {
       label,
       'lembar Catat muat sampai Simpan tanpa scroll',
       catatFit.sheetHeight <= catatFit.viewportHeight * 0.88 + 1
-        && catatFit.saveVisible,
-      `sheet=${catatFit.sheetHeight.toFixed(1)}/${catatFit.viewportHeight}, save=${catatFit.saveVisible}, bodyScroll=${catatFit.bodyScroll}`,
+        && catatFit.saveVisible
+        && catatFit.saveHeight >= 44
+        && catatFit.saveHeight <= 52,
+      `sheet=${catatFit.sheetHeight.toFixed(1)}/${catatFit.viewportHeight}, save=${catatFit.saveVisible}, saveHeight=${catatFit.saveHeight.toFixed(1)}, bodyScroll=${catatFit.bodyScroll}`,
     );
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-catat.png`) });
 
@@ -663,6 +805,12 @@ async function runViewport(browser, width, height) {
     record(label, 'tanpa overflow horizontal Tabungan', await hasNoOverflow(page));
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-tabungan.png`) });
 
+    await page.goto(`${BASE_URL}/app/pengaturan`, { waitUntil: 'networkidle' });
+    await page.locator('.fz-settings-screen').waitFor({ timeout: 15_000 });
+    await page.waitForTimeout(250);
+    record(label, 'tanpa overflow horizontal Pengaturan', await hasNoOverflow(page));
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-pengaturan.png`) });
+
     record(label, 'tanpa pageerror setelah semua tab', pageErrors.length === 0, pageErrors.join(' | '));
     record(label, 'tanpa console.error setelah semua tab', consoleErrors.length === 0, consoleErrors.join(' | '));
 
@@ -672,6 +820,78 @@ async function runViewport(browser, width, height) {
     await writeFile(path.join(RELAY_LOGS, `smoke-network-${label}.txt`), `${requests.join('\n')}\n`, 'utf8');
     await page.close();
   }
+}
+
+async function buildContactSheet(browser, width, height, columns, fileName, entries) {
+  const shotPage = await browser.newPage({ viewport: { width, height } });
+  const shots = [];
+  try {
+    for (const entry of entries) {
+      await shotPage.goto(`${BASE_URL}${entry.path}`, { waitUntil: 'networkidle' });
+      await shotPage.locator('.fz-shell').waitFor({ timeout: 15_000 });
+      await shotPage.waitForTimeout(450);
+      if (entry.catat) {
+        await openCatat(shotPage);
+        await shotPage.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
+        await shotPage.waitForTimeout(400);
+      }
+      const image = await shotPage.screenshot();
+      shots.push({ label: entry.label, src: `data:image/png;base64,${image.toString('base64')}` });
+    }
+  } finally {
+    await shotPage.close();
+  }
+
+  const imageWidth = Math.round(width * 0.5);
+  const sheetPage = await browser.newPage({
+    viewport: { width: columns * imageWidth + (columns - 1) * 16 + 32, height: 900 },
+  });
+  const figures = shots.map((shot) => `
+    <figure>
+      <figcaption>${shot.label}</figcaption>
+      <img src="${shot.src}" alt="${shot.label}">
+    </figure>`).join('');
+  await sheetPage.setContent(`
+    <!doctype html>
+    <html lang="id">
+      <head>
+        <meta charset="utf-8">
+        <style>
+          * { box-sizing: border-box; }
+          body {
+            margin: 0;
+            padding: 16px;
+            background: #F5EFE4;
+            color: #211A16;
+            font-family: "Segoe UI", Arial, sans-serif;
+          }
+          .contact {
+            display: grid;
+            grid-template-columns: repeat(${columns}, ${imageWidth}px);
+            gap: 16px;
+            align-items: start;
+          }
+          figure { margin: 0; }
+          figcaption {
+            margin-bottom: 6px;
+            font-size: 14px;
+            font-weight: 700;
+          }
+          img {
+            display: block;
+            width: ${imageWidth}px;
+            height: auto;
+            border: 1px solid #C9BDB0;
+            border-radius: 8px;
+            background: #FFFCF6;
+          }
+        </style>
+      </head>
+      <body><div class="contact">${figures}</div></body>
+    </html>
+  `, { waitUntil: 'load' });
+  await sheetPage.screenshot({ path: path.join(RELAY_LOGS, fileName), fullPage: true });
+  await sheetPage.close();
 }
 
 await mkdir(RELAY_LOGS, { recursive: true });
@@ -692,7 +912,23 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), headless: true });
   await runViewport(browser, 360, 800);
   await runViewport(browser, 390, 844);
+  await runViewport(browser, 430, 932);
+  await runViewport(browser, 768, 1024);
   await runViewport(browser, 1280, 800);
+  await buildContactSheet(browser, 390, 844, 6, 'kontak-390.png', [
+    { label: 'Beranda', path: '/app' },
+    { label: 'Transaksi', path: '/app/transaksi' },
+    { label: 'Sen', path: '/app/sen' },
+    { label: 'Tabungan', path: '/app/tabungan' },
+    { label: 'Pengaturan', path: '/app/pengaturan' },
+    { label: 'Catat terbuka', path: '/app', catat: true },
+  ]);
+  await buildContactSheet(browser, 1280, 800, 2, 'kontak-1280.png', [
+    { label: 'Beranda', path: '/app' },
+    { label: 'Transaksi', path: '/app/transaksi' },
+    { label: 'Tabungan', path: '/app/tabungan' },
+    { label: 'Pengaturan', path: '/app/pengaturan' },
+  ]);
 } finally {
   if (browser) await browser.close();
   killTree(preview);
