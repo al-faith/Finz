@@ -3,6 +3,7 @@ import { createFinanceRepository } from '../data/create-repository';
 import type {
   CreateTransactionInput,
   CreateWalletInput,
+  ExportData,
   FinanceRepository,
   RecomputeResult,
 } from '../data/repository';
@@ -217,6 +218,12 @@ export default function NewFinzApp() {
     return actions.recomputeBalances();
   }
 
+  function exportData(): Promise<ExportData> {
+    const actions = repository?.actions;
+    if (!actions) return Promise.reject(new Error('Mode demo: data tidak disimpan.'));
+    return actions.exportData();
+  }
+
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
     setToast({ id: Date.now(), message, actionLabel, onAction });
   }
@@ -367,6 +374,7 @@ export default function NewFinzApp() {
                 onMotionChange={changeMotion}
                 onSaveName={saveDisplayName}
                 onRecompute={repository?.actions ? recomputeBalances : undefined}
+                onExport={repository?.actions ? exportData : undefined}
                 onNotify={notify}
                 onNavigate={navigate}
               />

@@ -7,14 +7,32 @@ import { Icon } from '../components/Icon';
 import { Row, Stack } from '../components/layout';
 import { Sheet } from '../components/Sheet';
 import { Avatar } from '../components/ui';
-import type { FinanceRepositoryMode, FinanceSnapshot, RecomputeResult } from '../data/repository';
+import type { ExportData, FinanceRepositoryMode, FinanceSnapshot, RecomputeResult } from '../data/repository';
+import { localDateString } from '../design/dates';
 import { getInitials } from '../design/format';
+import {
+  transactionCsv,
+  type ExportNamedDoc,
+  type ExportTransactionLike,
+} from '../domain/export';
 import pkg from '../../package.json';
 
 const APP_VERSION = pkg.version;
 
 function dataNotice(onNotify: (message: string) => void) {
   onNotify('Mode demo: data tidak disimpan.');
+}
+
+function downloadFile(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function SettingsScreen({
@@ -39,13 +57,14 @@ export function SettingsScreen({
   onMotionChange: (motion: MotionPreference) => void;
   onSaveName: (name: string) => void;
   onRecompute?: () => Promise<RecomputeResult>;
-  onExport?: () => void;
+  onExport?: () => Promise<ExportData>;
   onWipe?: () => void;
   onNotify: (message: string) => void;
   onNavigate: (route: AppRoute) => void;
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [recomputeOpen, setRecomputeOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
 
   function runDataAction(action?: () => void) {
     if (mode === 'demo') {
@@ -53,6 +72,14 @@ export function SettingsScreen({
       return;
     }
     action?.();
+  }
+
+  function openExport() {
+    if (mode === 'demo') {
+      dataNotice(onNotify);
+      return;
+    }
+    if (onExport) setExportOpen(true);
   }
 
   return (
@@ -79,7 +106,7 @@ export function SettingsScreen({
         </button>
         <p className="fz-settings-copy">
           Akun tamu terikat ke browser ini. Kalau data situs dihapus, akun ini hilang.{' '}
-          <button className="fz-inline-link" type="button" onClick={() => runDataAction(onExport)}>
+          <button className="fz-inline-link" type="button" onClick={openExport}>
             Ekspor datamu
           </button>{' '}
           secara berkala.
@@ -140,7 +167,7 @@ export function SettingsScreen({
             </span>
             <Icon name="chevron-right" size={18} />
           </button>
-          <button className="fz-settings-row" type="button" onClick={() => runDataAction(onExport)}>
+          <button className="fz-settings-row" type="button" onClick={openExport}>
             <span className="fz-settings-row-icon"><Icon name="download" size={18} /></span>
             <span className="fz-settings-row-copy">
               <strong>Ekspor data</strong>
@@ -198,7 +225,87 @@ export function SettingsScreen({
           onNotify={onNotify}
         />
       )}
+
+      {exportOpen && onExport && (
+        <ExportSheet
+          onClose={() => setExportOpen(false)}
+          onRun={onExport}
+          onNotify={onNotify}
+        />
+      )}
     </Stack>
+  );
+}
+
+function ExportSheet({
+  onClose,
+  onRun,
+  onNotify,
+}: {
+  onClose: () => void;
+  onRun: () => Promise<ExportData>;
+  onNotify: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  async function run(close: (after?: () => void) => void) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const data = await onRun();
+      const date = localDateString();
+      downloadFile(
+        `finz-ekspor-${date}.json`,
+        new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' }),
+      );
+      const csv = transactionCsv(
+        data.transactions as ExportTransactionLike[],
+        data.wallets as ExportNamedDoc[],
+        data.categories as ExportNamedDoc[],
+      );
+      downloadFile(
+        `finz-transaksi-${date}.csv`,
+        new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }),
+      );
+      close(() => onNotify('Data berhasil diekspor.'));
+    } catch {
+      setBusy(false);
+      setNotice('Data belum bisa diekspor. Coba lagi.');
+    }
+  }
+
+  return (
+    <Sheet onClose={onClose} labelledBy="fz-export-title">
+      {(close) => (
+        <>
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Data</p>
+              <h2 className="fz-display" id="fz-export-title">Ekspor data</h2>
+            </Stack>
+            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+              <Icon name="close" size={20} />
+            </button>
+          </Row>
+
+          <Stack className="fz-sheet-body" gap={3}>
+            <p className="fz-settings-copy">Berkas ini berisi data keuanganmu. Simpan di tempat yang aman.</p>
+            <p className="fz-settings-copy">Dua berkas akan diunduh: JSON lengkap dan CSV transaksi.</p>
+            <p className="fz-settings-copy">Tidak dikirim ke mana pun.</p>
+            {notice && <p className="fz-form-notice">{notice}</p>}
+          </Stack>
+
+          <Stack as="footer" className="fz-sheet-footer">
+            <button className="fz-primary-button" type="button" disabled={busy} onClick={() => void run(close)}>
+              {busy ? 'Menyiapkan...' : 'Unduh berkas'}
+            </button>
+            <button className="fz-secondary-button" type="button" disabled={busy} onClick={() => close()}>Batal</button>
+          </Stack>
+        </>
+      )}
+    </Sheet>
   );
 }
 
