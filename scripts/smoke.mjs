@@ -808,8 +808,100 @@ async function runViewport(browser, width, height) {
     await page.goto(`${BASE_URL}/app/pengaturan`, { waitUntil: 'networkidle' });
     await page.locator('.fz-settings-screen').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(250);
+    const settingsNav = page.locator('.fz-mobile-nav-overlay');
+    if (await settingsNav.isVisible() && (await settingsNav.getAttribute('data-state')) === 'expanded') {
+      await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
+      await page.waitForTimeout(400);
+    }
     record(label, 'tanpa overflow horizontal Pengaturan', await hasNoOverflow(page));
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-pengaturan.png`) });
+
+    const motionState = () => page.evaluate(() => {
+      const app = document.querySelector('.fz-app');
+      const active = document.querySelector('.fz-motion-segmented button[aria-pressed="true"]');
+      const help = Array.from(document.querySelectorAll('.fz-settings-copy'))
+        .find((element) => element.textContent?.includes('pengaturan animasi sistemmu'));
+      return {
+        preference: app?.getAttribute('data-motion') ?? '',
+        mode: app?.getAttribute('data-motion-mode') ?? '',
+        active: active?.textContent?.trim() ?? '',
+        help: help?.textContent?.trim() ?? '',
+        stored: window.localStorage.getItem('finz.motion'),
+        animationDuration: getComputedStyle(document.querySelector('.fz-route')).animationDuration,
+      };
+    });
+
+    const motionDefault = await motionState();
+    record(
+      label,
+      'pengaturan animasi default mengikuti perangkat',
+      motionDefault.preference === 'system'
+        && motionDefault.active === 'Ikuti perangkat'
+        && motionDefault.help === 'Ikuti perangkat mengikuti pengaturan animasi sistemmu.',
+      `preference=${motionDefault.preference}, active=${motionDefault.active}, help=${motionDefault.help}`,
+    );
+
+    await page.getByRole('button', { name: 'Nyala', exact: true }).click();
+    await page.waitForTimeout(100);
+    const motionOn = await motionState();
+    record(
+      label,
+      'pilihan Nyala tersimpan dan tidak mengurangi animasi',
+      motionOn.preference === 'on'
+        && motionOn.mode === 'penuh'
+        && motionOn.stored === 'on'
+        && motionOn.animationDuration !== '0.01ms',
+      `preference=${motionOn.preference}, mode=${motionOn.mode}, stored=${motionOn.stored}, duration=${motionOn.animationDuration}`,
+    );
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Ikuti perangkat', exact: true }).click();
+    await page.waitForTimeout(100);
+    const motionSystemReduced = await motionState();
+    record(
+      label,
+      'mode perangkat mengurangi animasi saat sistem memintanya',
+      motionSystemReduced.preference === 'system'
+        && motionSystemReduced.mode === 'kurang'
+        && motionSystemReduced.animationDuration !== '0.25s',
+      `preference=${motionSystemReduced.preference}, mode=${motionSystemReduced.mode}, duration=${motionSystemReduced.animationDuration}`,
+    );
+
+    await page.getByRole('button', { name: 'Nyala', exact: true }).click();
+    await page.waitForTimeout(100);
+    const motionOnReducedSystem = await motionState();
+    record(
+      label,
+      'pilihan Nyala menang atas prefers-reduced-motion',
+      motionOnReducedSystem.preference === 'on'
+        && motionOnReducedSystem.mode === 'penuh'
+        && motionOnReducedSystem.animationDuration === '0.25s',
+      `preference=${motionOnReducedSystem.preference}, mode=${motionOnReducedSystem.mode}, duration=${motionOnReducedSystem.animationDuration}`,
+    );
+
+    await page.getByRole('button', { name: 'Kurangi', exact: true }).click();
+    await page.waitForTimeout(100);
+    const motionReduced = await motionState();
+    record(
+      label,
+      'pilihan Kurangi mengurangi animasi dan tersimpan',
+      motionReduced.preference === 'reduce'
+        && motionReduced.mode === 'kurang'
+        && motionReduced.stored === 'reduce'
+        && motionReduced.animationDuration !== '0.25s',
+      `preference=${motionReduced.preference}, mode=${motionReduced.mode}, stored=${motionReduced.stored}, duration=${motionReduced.animationDuration}`,
+    );
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('.fz-settings-screen').waitFor({ timeout: 15_000 });
+    const motionReloaded = await motionState();
+    record(
+      label,
+      'preferensi animasi bertahan setelah muat ulang',
+      motionReloaded.preference === 'reduce' && motionReloaded.active === 'Kurangi',
+      `preference=${motionReloaded.preference}, active=${motionReloaded.active}`,
+    );
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     record(label, 'tanpa pageerror setelah semua tab', pageErrors.length === 0, pageErrors.join(' | '));
     record(label, 'tanpa console.error setelah semua tab', consoleErrors.length === 0, consoleErrors.join(' | '));

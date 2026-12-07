@@ -4,18 +4,23 @@ import { Avatar } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { Row, Stack } from '../components/layout';
 import type { AppRoute } from '../app/router';
+import type { MotionPreference } from '../app/motion-preference';
 
 export function SettingsScreen({
   data,
   mode,
   theme,
+  motion,
   onThemeChange,
+  onMotionChange,
   onNavigate,
 }: {
   data: FinanceSnapshot;
   mode: FinanceRepositoryMode;
   theme: 'light' | 'dark';
+  motion: MotionPreference;
   onThemeChange: (theme: 'light' | 'dark') => void;
+  onMotionChange: (motion: MotionPreference) => void;
   onNavigate: (route: AppRoute) => void;
 }) {
   return (
@@ -49,6 +54,23 @@ export function SettingsScreen({
           <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>Terang</button>
           <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>Gelap</button>
         </Row>
+        <Stack gap={1}>
+          <h2 className="fz-section-title">Animasi</h2>
+          <Row className="fz-segmented fz-motion-segmented" gap={1} role="group" aria-label="Animasi">
+            <button type="button" aria-pressed={motion === 'system'} onClick={() => onMotionChange('system')}>
+              Ikuti perangkat
+            </button>
+            <button type="button" aria-pressed={motion === 'on'} onClick={() => onMotionChange('on')}>
+              Nyala
+            </button>
+            <button type="button" aria-pressed={motion === 'reduce'} onClick={() => onMotionChange('reduce')}>
+              Kurangi
+            </button>
+          </Row>
+          {motion === 'system' && (
+            <p className="fz-settings-copy">Ikuti perangkat mengikuti pengaturan animasi sistemmu.</p>
+          )}
+        </Stack>
       </Stack>
 
       <Stack as="section" className="fz-card fz-settings-section">

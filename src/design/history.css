@@ -555,9 +555,16 @@
   }
 }
 
+.fz-app[data-motion='reduce'] .fz-chart-bar,
+.fz-app[data-motion='reduce'] .fz-chart-daily-line {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fz-chart-bar,
-  .fz-chart-daily-line {
+  .fz-app[data-motion='system'] .fz-chart-bar,
+  .fz-app[data-motion='system'] .fz-chart-daily-line {
     animation: none;
     opacity: 1;
     transform: none;

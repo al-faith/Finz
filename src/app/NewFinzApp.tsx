@@ -16,15 +16,33 @@ import { useAppRoute } from './useAppRoute';
 import { useFinanceSnapshot } from './useFinanceSnapshot';
 import { getInitials } from '../design/format';
 import { slideDirection } from './route-motion';
+import {
+  loadMotionPreference,
+  resolveMotion,
+  saveMotionPreference,
+  type MotionPreference,
+} from './motion-preference';
 import '../design/app.css';
 
 const NAME_PROMPT_KEY = 'finz:name-prompted';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
-function LoadingScreen({ message, theme, enter }: { message: string; theme: 'light' | 'dark'; enter: boolean }) {
+function LoadingScreen({
+  message,
+  theme,
+  motion,
+  enter,
+}: {
+  message: string;
+  theme: 'light' | 'dark';
+  motion: MotionPreference;
+  enter: boolean;
+}) {
   return (
     <div
       className={`fz-app fz-loading${enter ? ' fz-loading-enter' : ''}`}
       data-theme={theme}
+      data-motion={motion}
       role="status"
       aria-live="polite"
     >
@@ -46,6 +64,10 @@ export default function NewFinzApp() {
   const [namePromptOpen, setNamePromptOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [motion, setMotion] = useState<MotionPreference>(() => loadMotionPreference());
+  const [systemReducesMotion, setSystemReducesMotion] = useState(
+    () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
+  );
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [loadingVisible, setLoadingVisible] = useState(false);
   const loading = !repositoryError && (!repository || snapshot.status === 'loading');
@@ -58,6 +80,13 @@ export default function NewFinzApp() {
     const timer = window.setTimeout(() => setLoadingVisible(true), 200);
     return () => window.clearTimeout(timer);
   }, [loading]);
+
+  useEffect(() => {
+    const query = window.matchMedia(REDUCED_MOTION_QUERY);
+    const update = () => setSystemReducesMotion(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -139,6 +168,11 @@ export default function NewFinzApp() {
     [repository],
   );
 
+  function changeMotion(next: MotionPreference) {
+    setMotion(next);
+    saveMotionPreference(next);
+  }
+
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
     setToast({ id: Date.now(), message, actionLabel, onAction });
   }
@@ -200,29 +234,35 @@ export default function NewFinzApp() {
   }
 
   if (repositoryError) {
-    return <LoadingScreen message={repositoryError} theme={theme} enter={false} />;
+    return <LoadingScreen message={repositoryError} theme={theme} motion={motion} enter={false} />;
   }
 
   if (snapshot.status === 'loading') {
-    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} aria-busy="true" />;
-    return <LoadingScreen message="Memuat data..." theme={theme} enter />;
+    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} data-motion={motion} aria-busy="true" />;
+    return <LoadingScreen message="Memuat data..." theme={theme} motion={motion} enter />;
   }
 
   if (snapshot.status === 'error') {
-    return <LoadingScreen message={snapshot.message} theme={theme} enter={false} />;
+    return <LoadingScreen message={snapshot.message} theme={theme} motion={motion} enter={false} />;
   }
 
   if (snapshot.status === 'wipe-pending') {
-    return <LoadingScreen message="Penghapusan data belum selesai. Muat ulang setelah proses selesai." theme={theme} enter={false} />;
+    return <LoadingScreen message="Penghapusan data belum selesai. Muat ulang setelah proses selesai." theme={theme} motion={motion} enter={false} />;
   }
 
   const data = snapshot.data;
   const mode = repository?.mode ?? 'demo';
   const initials = getInitials(data.profile.displayName);
+  const motionMode = resolveMotion(motion, systemReducesMotion);
   const openSettings = () => navigate('settings');
 
   return (
-    <div className={`fz-app${route === 'sen' ? ' fz-app-sen' : ''}${keyboardOpen ? ' fz-keyboard-open' : ''}`} data-theme={theme}>
+    <div
+      className={`fz-app${route === 'sen' ? ' fz-app-sen' : ''}${keyboardOpen ? ' fz-keyboard-open' : ''}`}
+      data-theme={theme}
+      data-motion={motion}
+      data-motion-mode={motionMode}
+    >
       <DesktopSidebar
         active={route}
         displayName={data.profile.displayName}
@@ -270,7 +310,9 @@ export default function NewFinzApp() {
                 data={data}
                 mode={mode}
                 theme={theme}
+                motion={motion}
                 onThemeChange={setTheme}
+                onMotionChange={changeMotion}
                 onNavigate={navigate}
               />
             )}
