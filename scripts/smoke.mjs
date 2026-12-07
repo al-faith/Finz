@@ -142,6 +142,19 @@ async function openCatat(page) {
   await page.locator('.fz-nav-catat').click();
 }
 
+async function openPeriodSheet(page) {
+  await page.locator('.fz-period-main').click();
+  await page.locator('.fz-sheet-layer[data-state="open"] .fz-period-sheet').waitFor({ timeout: 5_000 });
+  await page.waitForTimeout(380);
+}
+
+async function choosePeriod(page, tab, option) {
+  await openPeriodSheet(page);
+  await page.locator('.fz-period-tab').filter({ hasText: tab }).click();
+  await page.locator('.fz-period-option').filter({ hasText: option }).click();
+  await page.waitForTimeout(450);
+}
+
 async function clickTab(page, label) {
   const sidebar = page.locator('.fz-sidebar-nav');
   if (await sidebar.isVisible()) {
@@ -335,8 +348,8 @@ async function runViewport(browser, width, height) {
     );
     record(
       label,
-      'grafik utama tinggi 160px di HP dan 220px di desktop',
-      historyLayout.chartHeight === (label.startsWith('1280') ? 220 : 160),
+      'grafik utama tinggi 160px di HP dan 200px di desktop',
+      historyLayout.chartHeight === (label.startsWith('1280') ? 200 : 160),
       `height=${historyLayout.chartHeight}`,
     );
     record(
@@ -356,16 +369,28 @@ async function runViewport(browser, width, height) {
     record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
     record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));
 
-    const periodModes = page.locator('.fz-period-modes button');
-    const periodLabels = await periodModes.allTextContents();
+    const periodMainCount = await page.locator('.fz-period-main').count();
+    const periodModesCount = await page.locator('.fz-period-modes').count();
     record(
       label,
-      'lima chip periode tersedia',
-      periodLabels.join('|') === 'Bulan|7 hari|30 hari|Tahun|Kustom',
-      `labels=${periodLabels.join('|')}`,
+      'satu kontrol periode',
+      periodMainCount === 1 && periodModesCount === 0,
+      `main=${periodMainCount}, chips=${periodModesCount}`,
     );
 
-    await periodModes.filter({ hasText: '7 hari' }).click();
+    await openPeriodSheet(page);
+    const periodTabs = await page.locator('.fz-period-tab').allTextContents();
+    await page.locator('.fz-period-tab').filter({ hasText: 'Rentang' }).click();
+    const periodOptions = await page.locator('.fz-period-option').allTextContents();
+    record(
+      label,
+      'sheet periode memiliki tab dan pilihan rentang',
+      periodTabs.join('|') === 'Bulan|Rentang'
+        && ['7 hari terakhir', '30 hari terakhir', 'Tahun ini', 'Pilih tanggal'].every((item) => periodOptions.includes(item)),
+      `tabs=${periodTabs.join('|')}, options=${periodOptions.join('|')}`,
+    );
+    await page.locator('.fz-period-option').filter({ hasText: '7 hari terakhir' }).click();
+    await page.waitForTimeout(450);
     await page.waitForFunction(
       () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per hari'),
       null,
@@ -377,7 +402,7 @@ async function runViewport(browser, width, height) {
     const tooltipVisible = await page.locator('.fz-chart-tooltip').isVisible();
     record(label, 'batang periode non-bulan menampilkan rincian tanpa muat ulang', tooltipVisible);
 
-    await periodModes.filter({ hasText: '30 hari' }).click();
+    await choosePeriod(page, 'Rentang', '30 hari terakhir');
     await page.waitForFunction(
       () => document.querySelectorAll('.fz-history-chart table tbody tr').length === 30,
       null,
@@ -386,7 +411,7 @@ async function runViewport(browser, width, height) {
     const thirtyRows = await page.locator('.fz-history-chart table tbody tr').count();
     record(label, 'periode 30 hari memakai 30 bucket harian', thirtyRows === 30, `buckets=${thirtyRows}`);
 
-    await periodModes.filter({ hasText: 'Tahun' }).click();
+    await choosePeriod(page, 'Rentang', 'Tahun ini');
     await page.waitForFunction(
       () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per bulan'),
       null,
@@ -395,7 +420,9 @@ async function runViewport(browser, width, height) {
     const yearRows = await page.locator('.fz-history-chart table tbody tr').count();
     record(label, 'periode tahun memakai bucket bulanan', yearRows === 11, `buckets=${yearRows}`);
 
-    await periodModes.filter({ hasText: 'Kustom' }).click();
+    await openPeriodSheet(page);
+    await page.locator('.fz-period-tab').filter({ hasText: 'Rentang' }).click();
+    await page.locator('.fz-period-option').filter({ hasText: 'Pilih tanggal' }).click();
     const customRange = await page.locator('.fz-custom-range').innerText();
     record(
       label,
@@ -403,8 +430,13 @@ async function runViewport(browser, width, height) {
       customRange.includes('Dari') && customRange.includes('Sampai'),
       customRange.replace(/\s+/g, ' ').slice(0, 80),
     );
+    await page.getByRole('button', { name: 'Terapkan', exact: true }).click();
+    await page.waitForTimeout(450);
 
-    await periodModes.filter({ hasText: 'Bulan' }).click();
+    await openPeriodSheet(page);
+    await page.locator('.fz-period-tab').filter({ hasText: 'Bulan' }).click();
+    await page.locator('.fz-month-option[aria-pressed="true"]').click();
+    await page.waitForTimeout(450);
     await page.waitForFunction(
       () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per hari'),
       null,
@@ -488,9 +520,8 @@ async function runViewport(browser, width, height) {
     });
     record(label, 'fokus kembali ke pemicu Catat', restoredToCatat);
 
-    await page.locator('.fz-month-picker-label').click();
-    await page.locator('.fz-sheet-layer[data-state="open"] .fz-month-sheet').waitFor({ timeout: 5_000 });
-    await page.waitForTimeout(380);
+    await openPeriodSheet(page);
+    await page.locator('.fz-period-tab').filter({ hasText: 'Bulan' }).click();
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-bulan.png`) });
     const monthSheet = await page.evaluate(() => {
       const grid = document.querySelector('.fz-month-grid');

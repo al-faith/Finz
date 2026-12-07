@@ -477,39 +477,70 @@
   }
 }
 
-@media (min-width: 900px) {
-  .fz-history-layout {
-    display: grid;
+@media (min-width: 1024px) {
+  .fz-history-screen {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-areas:
+      'header header'
+      'periode periode'
+      'angka angka'
+      'grafik boros'
+      'daftar samping';
     align-items: start;
-    gap: var(--dp-layout-card-gap-desktop);
+    gap: 20px;
   }
 
-  .fz-history-stats,
-  .fz-history-warning {
-    grid-column: 1 / -1;
+  .fz-history-screen > .fz-page-header {
+    grid-area: header;
   }
 
-  .fz-history-layout .fz-history-status-line {
+  .fz-history-screen > .fz-period-control {
+    grid-area: periode;
+    max-width: 420px;
+  }
+
+  .fz-history-screen > .fz-history-layout {
+    display: contents;
+  }
+
+  .fz-history-screen .fz-history-stats {
+    grid-area: angka;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .fz-history-screen .fz-history-status-line {
     display: none;
   }
 
-  .fz-history-chart,
-  .fz-history-list {
-    grid-column: 1;
+  .fz-history-screen .fz-history-warning {
+    grid-column: 1 / -1;
   }
 
-  .fz-history-thrift,
-  .fz-history-side {
-    grid-column: 2;
+  .fz-history-screen .fz-history-chart {
+    grid-area: grafik;
   }
 
-  .fz-history-layout .fz-history-thrift {
+  .fz-history-screen .fz-history-thrift {
     display: grid;
+    grid-area: boros;
   }
 
-  .fz-history-chart .fz-chart-svg {
-    height: 220px;
+  .fz-history-screen .fz-history-list {
+    grid-area: daftar;
+  }
+
+  .fz-history-screen .fz-history-side {
+    grid-area: samping;
+    gap: 20px;
+  }
+
+  .fz-history-screen .fz-history-chart .fz-chart-svg {
+    height: 200px;
+  }
+
+  .fz-history-screen > .fz-history-state,
+  .fz-history-screen > .fz-history-empty {
+    grid-column: 1 / -1;
   }
 }
 
@@ -522,31 +553,96 @@
   }
 }
 
-.fz-period-bar {
+.fz-period-control {
+  display: flex;
+  align-items: center;
+  gap: var(--dp-space-2);
+  width: 100%;
   min-width: 0;
 }
 
-.fz-period-modes {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.fz-period-modes::-webkit-scrollbar {
-  display: none;
-}
-
-.fz-period-caption {
-  min-height: var(--dp-touch-target);
-  padding: 0 var(--dp-space-3);
+.fz-period-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--dp-space-2);
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 var(--dp-space-4);
   border: var(--dp-border-width) solid var(--dp-color-line);
   border-radius: var(--dp-radius-pill);
   background: var(--dp-color-card);
   color: var(--dp-color-ink);
   font-size: var(--dp-text-sm);
   font-weight: var(--dp-weight-bold);
-  line-height: calc(var(--dp-touch-target) - 2 * var(--dp-border-width));
-  text-align: center;
+  text-align: left;
+}
+
+.fz-period-main > span:not(.fz-chevron-down) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fz-chevron-down {
+  display: grid;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--dp-color-muted);
+  transform: rotate(90deg);
+}
+
+.fz-period-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dp-space-1);
+  padding: var(--dp-space-1);
+  border: var(--dp-border-width) solid var(--dp-color-line);
+  border-radius: var(--dp-radius-pill);
+  background: var(--dp-color-paper);
+}
+
+.fz-period-tab {
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: var(--dp-radius-pill);
+  background: transparent;
+  color: var(--dp-color-muted);
+  font-size: var(--dp-text-sm);
+  font-weight: var(--dp-weight-bold);
+}
+
+.fz-period-tab[aria-selected='true'] {
+  background: var(--dp-color-card);
+  color: var(--dp-color-ink);
+  box-shadow: var(--dp-shadow-card);
+}
+
+.fz-period-options {
+  display: grid;
+}
+
+.fz-period-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0 var(--dp-space-4);
+  border: var(--dp-border-width) solid var(--dp-color-line);
+  border-radius: var(--dp-radius-sm);
+  background: var(--dp-color-card);
+  color: var(--dp-color-ink);
+  font-size: var(--dp-text-base);
+  font-weight: var(--dp-weight-semibold);
+  text-align: left;
+}
+
+.fz-period-custom {
+  padding-top: var(--dp-space-1);
+}
+
+.fz-period-sheet {
+  gap: var(--dp-space-3);
 }
 
 .fz-custom-range {

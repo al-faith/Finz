@@ -12,7 +12,7 @@ import {
   type PeriodMode,
   type ThriftStatus,
 } from '../domain/history';
-import { ID_MONTHS, monthLabel, shiftDate, shiftMonth } from '../design/dates';
+import { ID_MONTHS, shiftDate, shiftMonth } from '../design/dates';
 import { amountFontClass, formatMoney, getInitials } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
@@ -31,14 +31,6 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'income', label: 'Pemasukan' },
   { id: 'expense', label: 'Pengeluaran' },
   { id: 'transfer', label: 'Transfer' },
-];
-
-const PERIOD_MODES: Array<{ id: PeriodMode; label: string }> = [
-  { id: 'bulan', label: 'Bulan' },
-  { id: '7-hari', label: '7 hari' },
-  { id: '30-hari', label: '30 hari' },
-  { id: 'tahun', label: 'Tahun' },
-  { id: 'kustom', label: 'Kustom' },
 ];
 
 const PAGE_SIZE = 50;
@@ -126,7 +118,9 @@ export function TransactionsScreen({
   const [yearAnchor, setYearAnchor] = useState(currentYear);
   const [customFrom, setCustomFrom] = useState(shiftDate(today, -29));
   const [customTo, setCustomTo] = useState(today);
-  const [monthSheetOpen, setMonthSheetOpen] = useState(false);
+  const [periodSheetOpen, setPeriodSheetOpen] = useState(false);
+  const [periodTab, setPeriodTab] = useState<'bulan' | 'rentang'>('bulan');
+  const [customRangeOpen, setCustomRangeOpen] = useState(false);
   const [sheetYear, setSheetYear] = useState(currentYear);
   const [filter, setFilter] = useState<Filter>('all');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -292,9 +286,11 @@ export function TransactionsScreen({
   const canGoNextSheetYear = sheetYear < currentYear;
   const unitLabel = period.granularity === 'hari' ? 'hari' : period.granularity === 'minggu' ? 'minggu' : 'bulan';
 
-  function openMonthSheet() {
+  function openPeriodSheet() {
     setSheetYear(Number(monthAnchor.slice(0, 4)));
-    setMonthSheetOpen(true);
+    setPeriodTab(mode === 'bulan' ? 'bulan' : 'rentang');
+    setCustomRangeOpen(false);
+    setPeriodSheetOpen(true);
   }
 
   function chooseCustomFrom(value: string) {
@@ -335,103 +331,67 @@ export function TransactionsScreen({
         onOpenSettings={onSettings}
       />
 
-      <Stack className="fz-period-bar" gap={3}>
-        <Row className="fz-period-modes" role="group" aria-label="Pilih periode">
-          {PERIOD_MODES.map((item) => (
-            <button
-              key={item.id}
-              className="fz-filter-chip"
-              type="button"
-              aria-pressed={mode === item.id}
-              onClick={() => setMode(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </Row>
+      <Row className="fz-period-control" gap={2}>
+        {mode === 'bulan' && (
+          <button
+            className="fz-icon-button"
+            type="button"
+            aria-label="Bulan sebelumnya"
+            onClick={() => setMonthAnchor((month) => shiftMonth(month, -1))}
+          >
+            <Icon name="back" size={20} />
+          </button>
+        )}
+        {mode === 'tahun' && (
+          <button
+            className="fz-icon-button"
+            type="button"
+            aria-label="Tahun sebelumnya"
+            onClick={() => setYearAnchor((year) => year - 1)}
+          >
+            <Icon name="back" size={20} />
+          </button>
+        )}
+
+        <button
+          className="fz-period-main"
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={periodSheetOpen}
+          onClick={openPeriodSheet}
+        >
+          <Icon name="calendar" size={18} />
+          <span aria-live="polite">{period.label}</span>
+          <span className="fz-chevron-down"><Icon name="chevron-right" size={16} /></span>
+        </button>
 
         {mode === 'bulan' && (
-          <Row className="fz-month-picker" justify="space-between" gap={2}>
-            <button
-              className="fz-icon-button"
-              type="button"
-              aria-label="Bulan sebelumnya"
-              onClick={() => setMonthAnchor((month) => shiftMonth(month, -1))}
-            >
-              <Icon name="back" size={20} />
-            </button>
-            <button
-              className="fz-month-picker-label"
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={monthSheetOpen}
-              onClick={openMonthSheet}
-            >
-              {monthLabel(monthAnchor)}
-              <Icon name="calendar" size={17} />
-            </button>
-            <button
-              className="fz-icon-button"
-              type="button"
-              aria-label="Bulan berikutnya"
-              disabled={!canGoNextMonth}
-              onClick={() => {
-                if (canGoNextMonth) setMonthAnchor((month) => shiftMonth(month, 1));
-              }}
-            >
-              <Icon name="chevron-right" size={20} />
-            </button>
-          </Row>
+          <button
+            className="fz-icon-button"
+            type="button"
+            aria-label="Bulan berikutnya"
+            disabled={!canGoNextMonth}
+            onClick={() => {
+              if (canGoNextMonth) setMonthAnchor((month) => shiftMonth(month, 1));
+            }}
+          >
+            <Icon name="chevron-right" size={20} />
+          </button>
         )}
-
         {mode === 'tahun' && (
-          <Row className="fz-month-picker" justify="space-between" gap={2}>
-            <button
-              className="fz-icon-button"
-              type="button"
-              aria-label="Tahun sebelumnya"
-              onClick={() => setYearAnchor((year) => year - 1)}
-            >
-              <Icon name="back" size={20} />
-            </button>
-            <span className="fz-month-picker-label" aria-live="polite">{period.label}</span>
-            <button
-              className="fz-icon-button"
-              type="button"
-              aria-label="Tahun berikutnya"
-              disabled={!canGoNextYear}
-              onClick={() => {
-                if (canGoNextYear) setYearAnchor((year) => year + 1);
-              }}
-            >
-              <Icon name="chevron-right" size={20} />
-            </button>
-          </Row>
+          <button
+            className="fz-icon-button"
+            type="button"
+            aria-label="Tahun berikutnya"
+            disabled={!canGoNextYear}
+            onClick={() => {
+              if (canGoNextYear) setYearAnchor((year) => year + 1);
+            }}
+          >
+            <Icon name="chevron-right" size={20} />
+          </button>
         )}
-
-        {(mode === '7-hari' || mode === '30-hari') && (
-          <p className="fz-period-caption" aria-live="polite">{period.label}</p>
-        )}
-
-        {mode === 'kustom' && (
-          <Grid className="fz-custom-range" gap={3}>
-            <DatePicker
-              label="Dari"
-              value={customFrom}
-              today={today}
-              onChange={chooseCustomFrom}
-              showQuickChips={false}
-            />
-            <DatePicker
-              label="Sampai"
-              value={customTo}
-              today={today}
-              onChange={chooseCustomTo}
-              showQuickChips={false}
-            />
-          </Grid>
-        )}
-      </Stack>
+      </Row>
 
       {selectedLoading && (
         <Stack className="fz-card fz-history-state" gap={2} role="status">
@@ -626,64 +586,163 @@ export function TransactionsScreen({
         </div>
       )}
 
-      {monthSheetOpen && (
-        <Sheet onClose={() => setMonthSheetOpen(false)} labelledBy="fz-month-title" panelClassName="fz-month-sheet">
+      {periodSheetOpen && (
+        <Sheet onClose={() => setPeriodSheetOpen(false)} labelledBy="fz-period-title" panelClassName="fz-period-sheet">
           {(close) => (
             <>
               <div className="fz-sheet-handle" aria-hidden="true" />
               <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
                 <Stack gap={1}>
                   <p className="fz-eyebrow">Riwayat</p>
-                  <h2 className="fz-display" id="fz-month-title">Pilih bulan</h2>
+                  <h2 className="fz-display" id="fz-period-title">Periode</h2>
                 </Stack>
                 <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
                   <Icon name="close" size={20} />
                 </button>
               </Row>
-              <Row className="fz-month-year-nav" justify="space-between" gap={2}>
+
+              <Row className="fz-period-tabs" role="tablist" aria-label="Jenis periode">
                 <button
-                  className="fz-icon-button"
+                  className="fz-period-tab"
                   type="button"
-                  aria-label="Tahun sebelumnya"
-                  onClick={() => setSheetYear((year) => year - 1)}
+                  role="tab"
+                  aria-selected={periodTab === 'bulan'}
+                  onClick={() => setPeriodTab('bulan')}
                 >
-                  <Icon name="back" size={20} />
+                  Bulan
                 </button>
-                <strong aria-live="polite">{sheetYear}</strong>
                 <button
-                  className="fz-icon-button"
+                  className="fz-period-tab"
                   type="button"
-                  aria-label="Tahun berikutnya"
-                  disabled={!canGoNextSheetYear}
-                  onClick={() => {
-                    if (canGoNextSheetYear) setSheetYear((year) => year + 1);
-                  }}
+                  role="tab"
+                  aria-selected={periodTab === 'rentang'}
+                  onClick={() => setPeriodTab('rentang')}
                 >
-                  <Icon name="chevron-right" size={20} />
+                  Rentang
                 </button>
               </Row>
-              <Grid className="fz-month-grid" gap={2}>
-                {ID_MONTHS.map((name, index) => {
-                  const value = monthValue(sheetYear, index);
-                  const disabled = value > currentMonth;
-                  return (
+
+              {periodTab === 'bulan' ? (
+                <>
+                  <Row className="fz-month-year-nav" justify="space-between" gap={2}>
                     <button
-                      key={name}
-                      className="fz-month-option"
+                      className="fz-icon-button"
                       type="button"
-                      aria-pressed={value === monthAnchor}
-                      disabled={disabled}
+                      aria-label="Tahun sebelumnya"
+                      onClick={() => setSheetYear((year) => year - 1)}
+                    >
+                      <Icon name="back" size={20} />
+                    </button>
+                    <strong aria-live="polite">{sheetYear}</strong>
+                    <button
+                      className="fz-icon-button"
+                      type="button"
+                      aria-label="Tahun berikutnya"
+                      disabled={!canGoNextSheetYear}
                       onClick={() => {
-                        setMonthAnchor(value);
-                        setMode('bulan');
-                        close();
+                        if (canGoNextSheetYear) setSheetYear((year) => year + 1);
                       }}
                     >
-                      {name}
+                      <Icon name="chevron-right" size={20} />
                     </button>
-                  );
-                })}
-              </Grid>
+                  </Row>
+                  <Grid className="fz-month-grid" gap={2}>
+                    {ID_MONTHS.map((name, index) => {
+                      const value = monthValue(sheetYear, index);
+                      const disabled = value > currentMonth;
+                      return (
+                        <button
+                          key={name}
+                          className="fz-month-option"
+                          type="button"
+                          aria-pressed={value === monthAnchor}
+                          disabled={disabled}
+                          onClick={() => {
+                            setMonthAnchor(value);
+                            setMode('bulan');
+                            close();
+                          }}
+                        >
+                          {name}
+                        </button>
+                      );
+                    })}
+                  </Grid>
+                </>
+              ) : (
+                <Stack className="fz-period-options" gap={2}>
+                  <button
+                    className="fz-period-option"
+                    type="button"
+                    onClick={() => {
+                      setMode('7-hari');
+                      close();
+                    }}
+                  >
+                    7 hari terakhir
+                  </button>
+                  <button
+                    className="fz-period-option"
+                    type="button"
+                    onClick={() => {
+                      setMode('30-hari');
+                      close();
+                    }}
+                  >
+                    30 hari terakhir
+                  </button>
+                  <button
+                    className="fz-period-option"
+                    type="button"
+                    onClick={() => {
+                      setYearAnchor(currentYear);
+                      setMode('tahun');
+                      close();
+                    }}
+                  >
+                    Tahun ini
+                  </button>
+                  <button
+                    className="fz-period-option"
+                    type="button"
+                    aria-expanded={customRangeOpen}
+                    onClick={() => setCustomRangeOpen(true)}
+                  >
+                    Pilih tanggal
+                  </button>
+
+                  {customRangeOpen && (
+                    <Stack className="fz-period-custom" gap={3}>
+                      <Grid className="fz-custom-range" gap={3}>
+                        <DatePicker
+                          label="Dari"
+                          value={customFrom}
+                          today={today}
+                          onChange={chooseCustomFrom}
+                          showQuickChips={false}
+                        />
+                        <DatePicker
+                          label="Sampai"
+                          value={customTo}
+                          today={today}
+                          onChange={chooseCustomTo}
+                          showQuickChips={false}
+                        />
+                      </Grid>
+                      <button
+                        className="fz-primary-button"
+                        type="button"
+                        onClick={() => {
+                          setMode('kustom');
+                          close();
+                        }}
+                      >
+                        Terapkan
+                      </button>
+                    </Stack>
+                  )}
+                </Stack>
+              )}
             </>
           )}
         </Sheet>
