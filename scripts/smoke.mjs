@@ -463,6 +463,26 @@ async function runViewport(browser, width, height) {
         && (sheetMotion.transform === 'none' || sheetMotion.transform === 'matrix(1, 0, 0, 1, 0, 0)'),
       `duration=${sheetMotion.duration}, transform=${sheetMotion.transform}`,
     );
+    const catatFit = await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').evaluate((sheet) => {
+      const body = sheet.querySelector('.fz-sheet-body');
+      const save = Array.from(sheet.querySelectorAll('.fz-sheet-footer button'))
+        .find((button) => (button.textContent ?? '').trim().startsWith('Simpan'));
+      const sheetRect = sheet.getBoundingClientRect();
+      const saveRect = save?.getBoundingClientRect();
+      return {
+        sheetHeight: sheetRect.height,
+        viewportHeight: window.innerHeight,
+        saveVisible: Boolean(saveRect && saveRect.top >= sheetRect.top && saveRect.bottom <= sheetRect.bottom + 1),
+        bodyScroll: body ? body.scrollHeight - body.clientHeight : -1,
+      };
+    });
+    record(
+      label,
+      'lembar Catat muat sampai Simpan tanpa scroll',
+      catatFit.sheetHeight <= catatFit.viewportHeight * 0.88 + 1
+        && catatFit.saveVisible,
+      `sheet=${catatFit.sheetHeight.toFixed(1)}/${catatFit.viewportHeight}, save=${catatFit.saveVisible}, bodyScroll=${catatFit.bodyScroll}`,
+    );
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-catat.png`) });
 
     await page.locator('.fz-sheet .fz-sen-shortcut').focus();

@@ -6,8 +6,8 @@
   --dp-font-numeric-variant: tabular-nums lining-nums;
   --dp-font-feature-numeric: 'tnum' 1, 'lnum' 1;
 
-  --dp-text-2xs: 0.625rem;
-  --dp-text-xs: 0.6875rem;
+  --dp-text-2xs: 0.75rem;
+  --dp-text-xs: 0.75rem;
   --dp-text-sm: 0.75rem;
   --dp-text-md: 0.8125rem;
   --dp-text-base: 0.875rem;
@@ -17,10 +17,21 @@
   --dp-text-3xl: 1.75rem;
   --dp-text-4xl: 2.25rem;
   --dp-text-5xl: 2.75rem;
+  --dp-text-body: 0.875rem;
+  --dp-text-page-title: 1.5rem;
   --dp-text-card-label: 0.75rem;
   --dp-text-card-title: 1rem;
-  --dp-text-card-amount: 1.5rem;
+  --dp-text-card-amount: 1rem;
+  --dp-text-card-number: 1rem;
   --dp-text-card-support: 0.8125rem;
+  --dp-text-control: 0.9375rem;
+  --dp-text-chip: 0.8125rem;
+  --dp-text-keypad: 1.125rem;
+  --dp-text-catat-amount: 1.75rem;
+  --dp-control-height: 2.75rem;
+  --dp-chip-height: 2.25rem;
+  --dp-keypad-height: 3rem;
+  --dp-sheet-max-height: 88dvh;
 
   --dp-leading-tight: 1.08;
   --dp-leading-snug: 1.25;
@@ -151,6 +162,15 @@
   --dp-scrollbar-track: var(--dp-color-paper);
   --dp-scrollbar-thumb: var(--dp-color-line-strong);
   --dp-scrollbar-thumb-hover: var(--dp-color-muted);
+}
+
+@media (min-width: 768px) {
+  :root {
+    --dp-text-body: 0.9375rem;
+    --dp-text-page-title: 1.75rem;
+    --dp-text-card-amount: 1.125rem;
+    --dp-text-card-number: 1.125rem;
+  }
 }
 
 .design-preview[data-theme='dark'],
