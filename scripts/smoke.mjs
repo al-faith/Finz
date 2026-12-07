@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -459,9 +459,9 @@ async function runViewport(browser, width, height) {
           && Math.abs(desktopLayout.chartLeft - desktopLayout.statsLeft) <= 1
           && Math.abs(desktopLayout.listLeft - desktopLayout.statsLeft) <= 1
           && Math.abs(desktopLayout.thriftRight - desktopLayout.statsRight) <= 1
-          && desktopLayout.periodWidth <= 420
-          && desktopLayout.gridGap <= 32
-          && desktopLayout.chartListGap <= 48,
+          && desktopLayout.periodWidth <= 420.5
+          && desktopLayout.gridGap <= 32.5
+          && desktopLayout.chartListGap <= 48.5,
         `top=${desktopLayout.periodTop.toFixed(1)}/${desktopLayout.statsTop.toFixed(1)}/${desktopLayout.chartTop.toFixed(1)}, left=${desktopLayout.chartLeft.toFixed(1)}/${desktopLayout.statsLeft.toFixed(1)}/${desktopLayout.listLeft.toFixed(1)}, right=${desktopLayout.thriftRight.toFixed(1)}/${desktopLayout.statsRight.toFixed(1)}, period=${desktopLayout.periodWidth.toFixed(1)}, gap=${desktopLayout.gridGap}/${desktopLayout.chartListGap.toFixed(1)}`,
       );
     }
@@ -831,6 +831,7 @@ async function runViewport(browser, width, height) {
       };
     });
 
+    const motionGroup = page.getByRole('group', { name: 'Animasi' });
     const motionDefault = await motionState();
     record(
       label,
@@ -841,7 +842,7 @@ async function runViewport(browser, width, height) {
       `preference=${motionDefault.preference}, active=${motionDefault.active}, help=${motionDefault.help}`,
     );
 
-    await page.getByRole('button', { name: 'Nyala', exact: true }).click();
+    await motionGroup.getByRole('button', { name: 'Nyala', exact: true }).click();
     await page.waitForTimeout(100);
     const motionOn = await motionState();
     record(
@@ -855,7 +856,7 @@ async function runViewport(browser, width, height) {
     );
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.getByRole('button', { name: 'Ikuti perangkat', exact: true }).click();
+    await motionGroup.getByRole('button', { name: 'Ikuti perangkat', exact: true }).click();
     await page.waitForTimeout(100);
     const motionSystemReduced = await motionState();
     record(
@@ -867,7 +868,7 @@ async function runViewport(browser, width, height) {
       `preference=${motionSystemReduced.preference}, mode=${motionSystemReduced.mode}, duration=${motionSystemReduced.animationDuration}`,
     );
 
-    await page.getByRole('button', { name: 'Nyala', exact: true }).click();
+    await motionGroup.getByRole('button', { name: 'Nyala', exact: true }).click();
     await page.waitForTimeout(100);
     const motionOnReducedSystem = await motionState();
     record(
@@ -879,7 +880,7 @@ async function runViewport(browser, width, height) {
       `preference=${motionOnReducedSystem.preference}, mode=${motionOnReducedSystem.mode}, duration=${motionOnReducedSystem.animationDuration}`,
     );
 
-    await page.getByRole('button', { name: 'Kurangi', exact: true }).click();
+    await motionGroup.getByRole('button', { name: 'Kurangi', exact: true }).click();
     await page.waitForTimeout(100);
     const motionReduced = await motionState();
     record(

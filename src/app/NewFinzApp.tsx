@@ -22,6 +22,12 @@ import {
   saveMotionPreference,
   type MotionPreference,
 } from './motion-preference';
+import {
+  loadThemePreference,
+  resolveTheme,
+  saveThemePreference,
+  type ThemePreference,
+} from './theme-preference';
 import '../design/app.css';
 
 const NAME_PROMPT_KEY = 'finz:name-prompted';
@@ -63,11 +69,15 @@ export default function NewFinzApp() {
   const [walletOpen, setWalletOpen] = useState(false);
   const [namePromptOpen, setNamePromptOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => loadThemePreference());
+  const [systemDark, setSystemDark] = useState(
+    () => window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
   const [motion, setMotion] = useState<MotionPreference>(() => loadMotionPreference());
   const [systemReducesMotion, setSystemReducesMotion] = useState(
     () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
   );
+  const theme = resolveTheme(themePreference, systemDark);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [loadingVisible, setLoadingVisible] = useState(false);
   const loading = !repositoryError && (!repository || snapshot.status === 'loading');
@@ -84,6 +94,13 @@ export default function NewFinzApp() {
   useEffect(() => {
     const query = window.matchMedia(REDUCED_MOTION_QUERY);
     const update = () => setSystemReducesMotion(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(query.matches);
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
@@ -171,6 +188,22 @@ export default function NewFinzApp() {
   function changeMotion(next: MotionPreference) {
     setMotion(next);
     saveMotionPreference(next);
+  }
+
+  function changeTheme(next: ThemePreference) {
+    setThemePreference(next);
+    saveThemePreference(next);
+  }
+
+  function saveDisplayName(name: string) {
+    const actions = repository?.actions;
+    if (!actions) {
+      notify('Mode demo: data tidak disimpan.');
+      return;
+    }
+    void actions.setDisplayName(name).catch(() => {
+      notify('Nama belum bisa disimpan. Coba lagi.');
+    });
   }
 
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
@@ -317,10 +350,12 @@ export default function NewFinzApp() {
               <SettingsScreen
                 data={data}
                 mode={mode}
-                theme={theme}
+                theme={themePreference}
                 motion={motion}
-                onThemeChange={setTheme}
+                onThemeChange={changeTheme}
                 onMotionChange={changeMotion}
+                onSaveName={saveDisplayName}
+                onNotify={notify}
                 onNavigate={navigate}
               />
             )}

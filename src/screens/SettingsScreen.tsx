@@ -1,10 +1,21 @@
-import type { FinanceRepositoryMode, FinanceSnapshot } from '../data/repository';
-import { getInitials } from '../design/format';
-import { Avatar } from '../components/ui';
-import { Icon } from '../components/Icon';
-import { Row, Stack } from '../components/layout';
+import { useState } from 'react';
+
 import type { AppRoute } from '../app/router';
 import type { MotionPreference } from '../app/motion-preference';
+import type { ThemePreference } from '../app/theme-preference';
+import { Icon } from '../components/Icon';
+import { Row, Stack } from '../components/layout';
+import { Sheet } from '../components/Sheet';
+import { Avatar } from '../components/ui';
+import type { FinanceRepositoryMode, FinanceSnapshot } from '../data/repository';
+import { getInitials } from '../design/format';
+import pkg from '../../package.json';
+
+const APP_VERSION = pkg.version;
+
+function dataNotice(onNotify: (message: string) => void) {
+  onNotify('Mode demo: data tidak disimpan.');
+}
 
 export function SettingsScreen({
   data,
@@ -13,16 +24,36 @@ export function SettingsScreen({
   motion,
   onThemeChange,
   onMotionChange,
+  onSaveName,
+  onRecompute,
+  onExport,
+  onWipe,
+  onNotify,
   onNavigate,
 }: {
   data: FinanceSnapshot;
   mode: FinanceRepositoryMode;
-  theme: 'light' | 'dark';
+  theme: ThemePreference;
   motion: MotionPreference;
-  onThemeChange: (theme: 'light' | 'dark') => void;
+  onThemeChange: (theme: ThemePreference) => void;
   onMotionChange: (motion: MotionPreference) => void;
+  onSaveName: (name: string) => void;
+  onRecompute?: () => void;
+  onExport?: () => void;
+  onWipe?: () => void;
+  onNotify: (message: string) => void;
   onNavigate: (route: AppRoute) => void;
 }) {
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  function runDataAction(action?: () => void) {
+    if (mode === 'demo') {
+      dataNotice(onNotify);
+      return;
+    }
+    action?.();
+  }
+
   return (
     <Stack className="fz-screen fz-settings-screen">
       <Row className="fz-settings-head" gap={3}>
@@ -30,22 +61,31 @@ export function SettingsScreen({
           <Icon name="back" size={20} />
         </button>
         <Stack gap={1}>
-          <p className="fz-eyebrow">{mode === 'demo' ? 'Mode demo' : 'Mode cloud'}</p>
+          <p className="fz-eyebrow">Akun</p>
           <h1 className="fz-display">Pengaturan</h1>
         </Stack>
       </Row>
 
-      <Row as="section" className="fz-card fz-profile-card" gap={3}>
-        <Avatar>{getInitials(data.profile.displayName)}</Avatar>
-        <Stack gap={1}>
-          <strong>{data.profile.displayName}</strong>
-          <p className="fz-muted-small">
-            {mode === 'demo' ? 'Data demo lokal' : 'Tersambung ke Firebase'}
-          </p>
-        </Stack>
-      </Row>
+      <Stack as="section" className="fz-card fz-settings-section" gap={3}>
+        <p className="fz-eyebrow">Profil</p>
+        <button className="fz-profile-card fz-profile-button" type="button" onClick={() => setProfileOpen(true)}>
+          <Avatar>{getInitials(data.profile.displayName)}</Avatar>
+          <Stack className="fz-settings-row-copy" gap={1}>
+            <strong>{data.profile.displayName}</strong>
+            <span className="fz-muted-small">Akun tamu</span>
+          </Stack>
+          <Icon name="chevron-right" size={18} />
+        </button>
+        <p className="fz-settings-copy">
+          Akun tamu terikat ke browser ini. Kalau data situs dihapus, akun ini hilang.{' '}
+          <button className="fz-inline-link" type="button" onClick={() => runDataAction(onExport)}>
+            Ekspor datamu
+          </button>{' '}
+          secara berkala.
+        </p>
+      </Stack>
 
-      <Stack as="section" className="fz-card fz-settings-section">
+      <Stack as="section" className="fz-card fz-settings-section" gap={3}>
         <Stack gap={1}>
           <p className="fz-eyebrow">Tampilan</p>
           <h2 className="fz-section-title">Tema aplikasi</h2>
@@ -53,7 +93,9 @@ export function SettingsScreen({
         <Row className="fz-segmented fz-theme-segmented" gap={1} role="group" aria-label="Tema aplikasi">
           <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>Terang</button>
           <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>Gelap</button>
+          <button type="button" aria-pressed={theme === 'system'} onClick={() => onThemeChange('system')}>Ikuti perangkat</button>
         </Row>
+
         <Stack gap={1}>
           <h2 className="fz-section-title">Animasi</h2>
           <Row className="fz-segmented fz-motion-segmented" gap={1} role="group" aria-label="Animasi">
@@ -73,22 +115,136 @@ export function SettingsScreen({
         </Stack>
       </Stack>
 
-      <Stack as="section" className="fz-card fz-settings-section">
+      <Stack as="section" className="fz-card fz-settings-section" gap={3}>
         <Stack gap={1}>
           <p className="fz-eyebrow">Data</p>
-          <h2 className="fz-section-title">Penyimpanan</h2>
+          <h2 className="fz-section-title">Datamu</h2>
         </Stack>
-        <p className="fz-settings-copy">
-          {mode === 'demo'
-            ? 'Mode demo: datamu belum disimpan di mana pun.'
-            : 'Mode cloud: data dibaca langsung dari Firebase.'}
-        </p>
-        <Stack className="fz-settings-list">
-          <span><Icon name="shield" size={18} /> Keamanan akun</span>
-          <span><Icon name="download" size={18} /> Ekspor data</span>
-          <span><Icon name="info" size={18} /> Tentang Finz</span>
+        <Stack className="fz-settings-rows">
+          <button className="fz-settings-row" type="button" onClick={() => runDataAction(onRecompute)}>
+            <span className="fz-settings-row-icon"><Icon name="chart" size={18} /></span>
+            <span className="fz-settings-row-copy">
+              <strong>Hitung ulang saldo</strong>
+              <small>Periksa saldo dari semua transaksi.</small>
+            </span>
+            <Icon name="chevron-right" size={18} />
+          </button>
+          <button className="fz-settings-row" type="button" onClick={() => runDataAction(onExport)}>
+            <span className="fz-settings-row-icon"><Icon name="download" size={18} /></span>
+            <span className="fz-settings-row-copy">
+              <strong>Ekspor data</strong>
+              <small>Unduh berkas JSON dan CSV.</small>
+            </span>
+            <Icon name="chevron-right" size={18} />
+          </button>
+          <button className="fz-settings-row fz-settings-row-danger" type="button" onClick={() => runDataAction(onWipe)}>
+            <span className="fz-settings-row-icon"><Icon name="trash" size={18} /></span>
+            <span className="fz-settings-row-copy">
+              <strong>Hapus semua data</strong>
+              <small>Hapus seluruh data akun ini.</small>
+            </span>
+            <Icon name="chevron-right" size={18} />
+          </button>
         </Stack>
       </Stack>
+
+      <Stack as="section" className="fz-card fz-settings-section" gap={2}>
+        <Stack gap={1}>
+          <p className="fz-eyebrow">Sen</p>
+          <h2 className="fz-section-title">Sen belum aktif</h2>
+        </Stack>
+        <p className="fz-settings-copy">
+          Foto dan percakapan akan dikirim ke Google (paket gratis dapat dipakai untuk perbaikan produk) saat Sen aktif.
+        </p>
+      </Stack>
+
+      <Stack as="section" className="fz-card fz-settings-section" gap={2}>
+        <Stack gap={1}>
+          <p className="fz-eyebrow">Tentang</p>
+          <h2 className="fz-section-title">Finz versi {APP_VERSION}</h2>
+        </Stack>
+        <p className="fz-settings-copy">
+          Data tersimpan di akun Firebase milikmu; Sen belum mengirim apa pun.
+        </p>
+      </Stack>
+
+      {profileOpen && (
+        <ProfileSheet
+          currentName={data.profile.displayName}
+          onClose={() => setProfileOpen(false)}
+          onSave={(name) => {
+            setProfileOpen(false);
+            onSaveName(name);
+          }}
+        />
+      )}
     </Stack>
+  );
+}
+
+function ProfileSheet({
+  currentName,
+  onClose,
+  onSave,
+}: {
+  currentName: string;
+  onClose: () => void;
+  onSave: (name: string) => void;
+}) {
+  const [name, setName] = useState(currentName === 'Sahabat' ? '' : currentName);
+  const [notice, setNotice] = useState('');
+
+  return (
+    <Sheet onClose={onClose} labelledBy="fz-profile-title">
+      {(close) => (
+        <>
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Profil</p>
+              <h2 className="fz-display" id="fz-profile-title">Ubah nama panggilan</h2>
+            </Stack>
+            <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+              <Icon name="close" size={20} />
+            </button>
+          </Row>
+
+          <Stack className="fz-sheet-body fz-form" gap={3}>
+            <label className="fz-field">
+              <span>Nama panggilan</span>
+              <input
+                value={name}
+                maxLength={40}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setNotice('');
+                }}
+                placeholder="Misalnya Sahabat"
+                aria-label="Nama panggilan"
+                autoFocus
+              />
+            </label>
+            {notice && <p className="fz-form-notice">{notice}</p>}
+          </Stack>
+
+          <Stack as="footer" className="fz-sheet-footer">
+            <button
+              className="fz-primary-button"
+              type="button"
+              onClick={() => {
+                const trimmed = name.trim();
+                if (!trimmed) {
+                  setNotice('Nama panggilan wajib diisi.');
+                  return;
+                }
+                close(() => onSave(trimmed));
+              }}
+            >
+              Simpan nama
+            </button>
+          </Stack>
+        </>
+      )}
+    </Sheet>
   );
 }
