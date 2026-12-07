@@ -304,7 +304,15 @@ export default function NewFinzApp() {
                 onSettings={openSettings}
               />
             )}
-            {route === 'savings' && <SavingsScreen data={data} onSettings={openSettings} />}
+            {route === 'savings' && (
+              <SavingsScreen
+                data={data}
+                repository={repository}
+                onSettings={openSettings}
+                onAddWallet={() => setWalletOpen(true)}
+                onNotify={notify}
+              />
+            )}
             {route === 'settings' && (
               <SettingsScreen
                 data={data}

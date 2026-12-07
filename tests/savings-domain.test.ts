@@ -5,9 +5,12 @@ import { shiftDate } from '../src/design/dates.ts';
 import {
   deriveMonthlyHabit,
   suggestedMonthly,
+  summarizeSavings,
+  totalDepositsToPockets,
   validateGoalInput,
   validateTransferToGoal,
   type HabitTransaction,
+  type SavingsGoal,
 } from '../src/domain/savings.ts';
 
 const TODAY = '2026-12-07';
@@ -140,4 +143,28 @@ test('validateTransferToGoal menolak tarik melebihi saldo kantong', () => {
   );
   assert.equal(validateTransferToGoal({ amount: 200_000, balance: 200_000, direction: 'withdraw' }), null);
   assert.equal(validateTransferToGoal({ amount: 300_000, balance: 0, direction: 'deposit' }), null);
+});
+
+test('totalDepositsToPockets hanya menjumlah setoran aktif ke kantong dalam rentang', () => {
+  const pockets = new Set(['pocket-1', 'pocket-2']);
+  const transactions: HabitTransaction[] = [
+    transfer({ amount: 100_000, date: '2026-11-01', toWalletId: 'pocket-1' }),
+    transfer({ amount: 200_000, date: '2026-12-01', toWalletId: 'pocket-2' }),
+    transfer({ amount: 900_000, date: '2026-12-01', walletId: 'pocket-1', toWalletId: 'bank' }),
+    transfer({ type: 'expense', amount: 900_000, date: '2026-12-01' }),
+    transfer({ amount: 900_000, date: '2026-12-01', toWalletId: 'pocket-1', deletedAt: '2026-12-02T00:00:00.000Z' }),
+    transfer({ amount: 900_000, date: '2026-10-01', toWalletId: 'pocket-1' }),
+    transfer({ amount: 900_000, date: '2026-12-07', toWalletId: 'pocket-1' }),
+    transfer({ amount: 900_000, date: '2026-12-08', toWalletId: 'pocket-1' }),
+  ];
+  assert.equal(totalDepositsToPockets(transactions, pockets, '2026-12-01', '2026-12-07'), 1_100_000);
+  assert.equal(totalDepositsToPockets([], pockets, '2026-12-01', '2026-12-07'), 0);
+});
+
+test('summarizeSavings menjumlah saran bulanan seluruh target', () => {
+  const goals: SavingsGoal[] = [
+    { id: 'a', name: 'A', target: 12_000_000, collected: 0, deadline: '2027-12-07', monthlyHabit: 500_000 },
+    { id: 'b', name: 'B', target: 1_000_000, collected: 1_000_000, deadline: '2027-12-07', monthlyHabit: 500_000 },
+  ];
+  assert.equal(summarizeSavings(goals, TODAY).suggestedTotal, 1_000_000);
 });

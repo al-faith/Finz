@@ -182,6 +182,24 @@ export function calculateSavingsGoal(goal: SavingsGoal, today: string): SavingsG
   };
 }
 
+export function totalDepositsToPockets(
+  transactions: readonly HabitTransaction[],
+  pocketWalletIds: ReadonlySet<string>,
+  from: string,
+  to: string,
+): number {
+  let total = 0;
+  for (const transaction of transactions) {
+    if (transaction.deletedAt != null) continue;
+    if (transaction.type !== 'transfer') continue;
+    if (!transaction.toWalletId) continue;
+    if (!pocketWalletIds.has(transaction.toWalletId)) continue;
+    if (transaction.date < from || transaction.date > to) continue;
+    total += transaction.amount;
+  }
+  return total;
+}
+
 export function summarizeSavings(goals: SavingsGoal[], today: string) {
   const rows = goals.map((goal) => ({
     goal,
@@ -196,5 +214,6 @@ export function summarizeSavings(goals: SavingsGoal[], today: string) {
     totalTarget,
     activeCount: goals.length,
     progress: totalTarget > 0 ? Math.round((totalCollected / totalTarget) * 100) : 0,
+    suggestedTotal: rows.reduce((total, row) => total + row.metrics.suggestedMonthly, 0),
   };
 }

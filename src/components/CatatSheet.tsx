@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Category, CreateTransactionInput, TransactionKind, Wallet } from '../data/repository';
 import { validateTransactionInput } from '../domain/write-validation';
+import { AmountKeypad } from './AmountKeypad';
 import { DatePicker } from './DatePicker';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
@@ -12,12 +13,6 @@ const TYPE_OPTIONS: Array<{ id: TransactionKind; label: string }> = [
   { id: 'income', label: 'Pemasukan' },
   { id: 'transfer', label: 'Transfer' },
 ];
-
-const KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'];
-
-function formatDigits(digits: string): string {
-  return new Intl.NumberFormat('id-ID').format(Number(digits || '0'));
-}
 
 export function CatatSheet({
   categories,
@@ -101,19 +96,6 @@ export function CatatSheet({
     );
   }
 
-  function pressKey(key: string) {
-    setNotice('');
-    if (key === 'backspace') {
-      setAmount((current) => current.slice(0, -1));
-      return;
-    }
-    if (key === '000') {
-      setAmount((current) => current === '' ? '0' : `${current}000`);
-      return;
-    }
-    setAmount((current) => current === '0' ? key : `${current}${key}`);
-  }
-
   return (
     <Sheet onClose={onClose} labelledBy="fz-catat-title">
       {(close) => (
@@ -182,19 +164,13 @@ export function CatatSheet({
             ))}
           </Row>
 
-          <Row className="fz-amount-field" align="flex-end" justify="space-between" gap={3}>
-            <span>Nominal</span>
-            <p><small>Rp</small> {formatDigits(amount)}<span className="fz-caret" /></p>
-          </Row>
-
-          <Grid className="fz-keypad" gap={2} aria-label="Keypad nominal">
-            {KEYPAD.map((key) => (
-              <button className="fz-key" type="button" key={key} onClick={() => pressKey(key)}>{key}</button>
-            ))}
-            <button className="fz-key fz-key-muted" type="button" aria-label="Hapus angka" onClick={() => pressKey('backspace')}>
-              <Icon name="backspace" size={20} />
-            </button>
-          </Grid>
+          <AmountKeypad
+            value={amount}
+            onChange={(next) => {
+              setNotice('');
+              setAmount(next);
+            }}
+          />
 
           {type === 'transfer' ? (
             <Grid className="fz-form-row" gap={2}>

@@ -144,6 +144,7 @@ test('mapper menamai transaksi dari description dan menandai saldo awal', () => 
     title: 'Saldo awal',
     categoryId: 'saldo-awal',
     walletId: 'bank',
+    toWalletId: null,
     type: 'income',
     amount: 1_000_000,
     date: '2026-12-01',
@@ -221,8 +222,28 @@ test('mapper mengambil collected goal dari saldo kantong dan monthlyHabit nol am
   });
 
   assert.deepEqual(snapshot.savingsGoals, [
-    { id: 'goal_a', name: 'Laptop', target: 10_000_000, collected: 500_000, deadline: '2027-06-30', monthlyHabit: 0 },
-    { id: 'goal_b', name: 'Liburan', target: 5_000_000, collected: 900_000, deadline: '', monthlyHabit: 0 },
+    {
+      id: 'goal_a',
+      name: 'Laptop',
+      target: 10_000_000,
+      collected: 500_000,
+      deadline: '2027-06-30',
+      monthlyHabit: 0,
+      pocketWalletId: 'savings_a1',
+      status: 'active',
+      createdAt: CREATED,
+    },
+    {
+      id: 'goal_b',
+      name: 'Liburan',
+      target: 5_000_000,
+      collected: 900_000,
+      deadline: '',
+      monthlyHabit: 0,
+      pocketWalletId: 'savings_b',
+      status: 'active',
+      createdAt: CREATED,
+    },
   ]);
   const metrics = calculateSavingsGoal(snapshot.savingsGoals[0], snapshot.today);
   assert.equal(metrics.status, 'tanpa-proyeksi');

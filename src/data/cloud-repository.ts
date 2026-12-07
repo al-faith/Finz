@@ -185,24 +185,26 @@ export class CloudRepository implements FinanceRepository {
     });
   }
 
-  private async writeDeposit(input: DepositToGoalInput): Promise<void> {
-    await createFirestoreFinzDataStore(this.database).depositToGoal(
+  private async writeDeposit(input: DepositToGoalInput): Promise<string> {
+    const created = await createFirestoreFinzDataStore(this.database).depositToGoal(
       this.uid,
       input.goalId,
       input.fromWalletId,
       input.amount,
       input.date || localDateString(),
     );
+    return created.id;
   }
 
-  private async writeWithdraw(input: WithdrawFromGoalInput): Promise<void> {
-    await createFirestoreFinzDataStore(this.database).withdrawFromGoal(
+  private async writeWithdraw(input: WithdrawFromGoalInput): Promise<string> {
+    const created = await createFirestoreFinzDataStore(this.database).withdrawFromGoal(
       this.uid,
       input.goalId,
       input.toWalletId,
       input.amount,
       input.date || localDateString(),
     );
+    return created.id;
   }
 
   private track<T>(operation: Promise<T>): Promise<T> {

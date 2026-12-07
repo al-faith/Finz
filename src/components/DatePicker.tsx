@@ -23,12 +23,16 @@ export function DatePicker({
   onChange,
   label = 'Tanggal',
   showQuickChips = true,
+  allowFuture = false,
+  minDate,
 }: {
   value: string;
   today: string;
   onChange: (value: string) => void;
   label?: string;
   showQuickChips?: boolean;
+  allowFuture?: boolean;
+  minDate?: string;
 }) {
   const current = dateFromValue(value);
   const [open, setOpen] = useState(false);
@@ -63,7 +67,7 @@ export function DatePicker({
 
   function changeHeader(delta: -1 | 1) {
     if (jumpOpen) {
-      setJumpYear((year) => (delta === -1 ? year - 1 : Math.min(currentYear, year + 1)));
+      setJumpYear((year) => (delta === -1 ? year - 1 : allowFuture ? year + 1 : Math.min(currentYear, year + 1)));
       return;
     }
     changeMonth(delta);
@@ -76,7 +80,9 @@ export function DatePicker({
 
   const weeks = calendarGrid(view.year, view.month);
   const viewMonth = `${view.year}-${String(view.month + 1).padStart(2, '0')}`;
-  const nextDisabled = jumpOpen ? jumpYear >= currentYear : viewMonth >= currentMonth;
+  const nextDisabled = allowFuture
+    ? false
+    : jumpOpen ? jumpYear >= currentYear : viewMonth >= currentMonth;
 
   return (
     <Stack className="fz-date-picker" gap={2}>
@@ -177,7 +183,7 @@ export function DatePicker({
                           className="fz-calendar-month"
                           type="button"
                           aria-pressed={jumpYear === view.year && index === view.month}
-                          disabled={valueKey > currentMonth}
+                          disabled={!allowFuture && valueKey > currentMonth}
                           onClick={() => {
                             setView({ year: jumpYear, month: index });
                             setJumpOpen(false);
@@ -203,7 +209,9 @@ export function DatePicker({
                               type="button"
                               data-outside={!day.inMonth}
                               aria-pressed={day.date === value}
-                              disabled={!day.inMonth || day.date > today}
+                              disabled={!day.inMonth
+                                || (!allowFuture && day.date > today)
+                                || (minDate != null && day.date < minDate)}
                               onClick={() => {
                                 onChange(day.date);
                                 close();

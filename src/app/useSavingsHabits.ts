@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 
 import { shiftDate } from '../design/dates.ts';
 import { deriveMonthlyHabit, HABIT_WINDOW_DAYS, type SavingsGoal } from '../domain/savings.ts';
-import type { FinanceRepository } from '../data/repository';
+import type { FinanceRepository, Transaction } from '../data/repository';
 
 export interface SavingsHabitsState {
   loading: boolean;
   habits: Record<string, number>;
+  items: Transaction[];
   failed: boolean;
 }
 
-const EMPTY_STATE: SavingsHabitsState = { loading: false, habits: {}, failed: false };
+const EMPTY_STATE: SavingsHabitsState = { loading: false, habits: {}, items: [], failed: false };
 
 export function useSavingsHabits(
   repository: FinanceRepository | null,
@@ -42,13 +43,13 @@ export function useSavingsHabits(
         for (const goal of goalsRef.current) {
           habits[goal.id] = deriveMonthlyHabit(result.items, goal.pocketWalletId ?? '', today);
         }
-        setState({ loading: false, habits, failed: false });
+        setState({ loading: false, habits, items: result.items, failed: false });
       },
       () => {
         if (!active) return;
         const habits: Record<string, number> = {};
         for (const goal of goalsRef.current) habits[goal.id] = 0;
-        setState({ loading: false, habits, failed: true });
+        setState({ loading: false, habits, items: [], failed: true });
       },
     );
 

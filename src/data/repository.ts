@@ -128,8 +128,8 @@ export interface FinanceActions {
   restoreTransaction(id: string): Promise<void>;
   setDisplayName(name: string): Promise<void>;
   createGoal(input: CreateGoalInput): Promise<void>;
-  depositToGoal(input: DepositToGoalInput): Promise<void>;
-  withdrawFromGoal(input: WithdrawFromGoalInput): Promise<void>;
+  depositToGoal(input: DepositToGoalInput): Promise<string>;
+  withdrawFromGoal(input: WithdrawFromGoalInput): Promise<string>;
   closeGoal(goalId: string, status: GoalCloseStatus): Promise<void>;
   deleteGoal(goalId: string): Promise<void>;
   recomputeBalances(): Promise<RecomputeResult>;
