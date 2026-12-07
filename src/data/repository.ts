@@ -26,6 +26,7 @@ export interface Transaction {
   title: string;
   categoryId: string;
   walletId: string;
+  toWalletId?: string | null;
   type: TransactionKind;
   amount: number;
   date: string;
@@ -73,12 +74,67 @@ export interface CreateTransactionInput {
   date: string;
 }
 
+export interface CreateGoalInput {
+  name: string;
+  targetAmount: number;
+  deadline: string | null;
+}
+
+export interface DepositToGoalInput {
+  goalId: string;
+  amount: number;
+  fromWalletId: string;
+  date: string;
+}
+
+export interface WithdrawFromGoalInput {
+  goalId: string;
+  amount: number;
+  toWalletId: string;
+  date: string;
+}
+
+export type GoalCloseStatus = 'completed' | 'cancelled';
+
+export interface RecomputeResult {
+  adjusted: number;
+}
+
+export interface ExportData {
+  wallets: unknown[];
+  categories: unknown[];
+  transactions: unknown[];
+  budgets: unknown[];
+  goals: unknown[];
+}
+
+export interface WipeProgress {
+  stage: string;
+  percent: number;
+}
+
+export type WipeResult =
+  | { kind: 'done' }
+  | { kind: 'akun-login-tersisa'; message: string };
+
+export interface WipeOptions {
+  onProgress?: (progress: WipeProgress) => void;
+}
+
 export interface FinanceActions {
   createWallet(input: CreateWalletInput): Promise<void>;
   createTransaction(input: CreateTransactionInput): Promise<string>;
   softDeleteTransaction(id: string): Promise<void>;
   restoreTransaction(id: string): Promise<void>;
   setDisplayName(name: string): Promise<void>;
+  createGoal(input: CreateGoalInput): Promise<void>;
+  depositToGoal(input: DepositToGoalInput): Promise<void>;
+  withdrawFromGoal(input: WithdrawFromGoalInput): Promise<void>;
+  closeGoal(goalId: string, status: GoalCloseStatus): Promise<void>;
+  deleteGoal(goalId: string): Promise<void>;
+  recomputeBalances(): Promise<RecomputeResult>;
+  exportData(): Promise<ExportData>;
+  wipeAllData(options?: WipeOptions): Promise<WipeResult>;
 }
 
 export interface MonthTransactions {

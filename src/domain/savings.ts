@@ -20,6 +20,9 @@ export interface SavingsGoal {
   collected: number;
   deadline: string;
   monthlyHabit: number;
+  pocketWalletId?: string;
+  status?: 'active' | 'completed' | 'paused' | 'cancelled';
+  createdAt?: string;
 }
 
 export interface SavingsGoalMetrics {

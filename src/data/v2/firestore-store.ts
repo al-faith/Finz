@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -32,6 +33,12 @@ import {
   transactionDeltas,
   type WalletDelta,
 } from './money.ts';
+import type {
+  ExportData,
+  WipeOptions,
+  WipeProgress,
+  WipeResult,
+} from '../repository.ts';
 import {
   COLLECTIONS,
   FINZ_SCHEMA_VERSION,
@@ -55,6 +62,17 @@ import {
 } from './models.ts';
 
 const MAX_BATCH_WRITES = 500;
+const MAX_WIPE_BATCH = 100;
+const MAX_AI_LOG_WIPE_BATCH = 10;
+const WIPE_COLLECTIONS: readonly SubcollectionName[] = [
+  COLLECTIONS.wallets,
+  COLLECTIONS.categories,
+  COLLECTIONS.transactions,
+  COLLECTIONS.budgets,
+  COLLECTIONS.goals,
+  COLLECTIONS.recurringRules,
+  COLLECTIONS.debts,
+];
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -178,10 +196,12 @@ export interface FinzDataStore {
   restoreTransaction(userId: string, id: string): Promise<void>;
 
   createGoal(userId: string, input: NewGoal): Promise<CreatedGoal>;
-  depositToGoal(userId: string, goalId: string, fromWalletId: string, amount: number): Promise<Transaction>;
-  withdrawFromGoal(userId: string, goalId: string, toWalletId: string, amount: number): Promise<Transaction>;
+  depositToGoal(userId: string, goalId: string, fromWalletId: string, amount: number, date?: string): Promise<Transaction>;
+  withdrawFromGoal(userId: string, goalId: string, toWalletId: string, amount: number, date?: string): Promise<Transaction>;
 
   recomputeBalances(userId: string): Promise<number>;
+  exportAll(userId: string): Promise<ExportData>;
+  wipeAllData(userId: string, options?: WipeOptions): Promise<WipeResult>;
 }
 
 export class FirestoreFinzDataStore implements FinzDataStore {
@@ -581,7 +601,13 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     return wallet;
   }
 
-  async depositToGoal(userId: string, goalId: string, fromWalletId: string, amount: number): Promise<Transaction> {
+  async depositToGoal(
+    userId: string,
+    goalId: string,
+    fromWalletId: string,
+    amount: number,
+    date?: string,
+  ): Promise<Transaction> {
     const wallet = await this.findGoalWallet(userId, goalId);
     if (wallet.id === fromWalletId) throw new Error('Dompet asal dan kantong tujuan harus berbeda.');
     return this.createTransaction(userId, {
@@ -591,7 +617,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       toWalletId: wallet.id,
       categoryId: null,
       note: 'Setoran tabungan',
-      date: todayDate(),
+      date: date || todayDate(),
       source: 'manual',
       description: 'Setoran tabungan',
       payment: null,
@@ -600,9 +626,16 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     });
   }
 
-  async withdrawFromGoal(userId: string, goalId: string, toWalletId: string, amount: number): Promise<Transaction> {
+  async withdrawFromGoal(
+    userId: string,
+    goalId: string,
+    toWalletId: string,
+    amount: number,
+    date?: string,
+  ): Promise<Transaction> {
     const wallet = await this.findGoalWallet(userId, goalId);
     if (wallet.id === toWalletId) throw new Error('Kantong asal dan dompet tujuan harus berbeda.');
+    if (amount > wallet.balance) throw new Error('Nominal tarik melebihi saldo tabungan.');
     return this.createTransaction(userId, {
       type: 'transfer',
       amount,
@@ -610,7 +643,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       toWalletId,
       categoryId: null,
       note: 'Tarik dari tabungan',
-      date: todayDate(),
+      date: date || todayDate(),
       source: 'manual',
       description: 'Tarik dari tabungan',
       payment: null,
@@ -647,6 +680,115 @@ export class FirestoreFinzDataStore implements FinzDataStore {
 
     if (adjusted > 0) await batch.commit();
     return adjusted;
+  }
+
+  async exportAll(userId: string): Promise<ExportData> {
+    const [wallets, categories, transactions, budgets, goals] = await Promise.all([
+      this.listActive<Wallet>(userId, COLLECTIONS.wallets),
+      this.listActive<Category>(userId, COLLECTIONS.categories),
+      this.listActive<Transaction>(userId, COLLECTIONS.transactions),
+      this.listActive<Budget>(userId, COLLECTIONS.budgets),
+      this.listActive<Goal>(userId, COLLECTIONS.goals),
+    ]);
+    return { wallets, categories, transactions, budgets, goals };
+  }
+
+  private async hardDeleteAll(
+    userId: string,
+    name: SubcollectionName,
+    batchSize: number,
+  ): Promise<void> {
+    const snapshot = await getDocs(this.collection(userId, name));
+    let batch = writeBatch(this.database);
+    let operations = 0;
+    for (const item of snapshot.docs) {
+      batch.delete(item.ref);
+      operations += 1;
+      if (operations >= batchSize) {
+        await batch.commit();
+        batch = writeBatch(this.database);
+        operations = 0;
+      }
+    }
+    if (operations > 0) await batch.commit();
+  }
+
+  async wipeAllData(userId: string, options?: WipeOptions): Promise<WipeResult> {
+    const totalSteps = 1 + WIPE_COLLECTIONS.length + 2 + 1 + 1 + 1;
+    let completed = 0;
+    const report = (stage: string): void => {
+      const progress: WipeProgress = { stage, percent: Math.round((completed / totalSteps) * 100) };
+      options?.onProgress?.(progress);
+    };
+    const timestamp = nowIso();
+    const profileReference = this.profileDocument(userId);
+    const profileSnapshot = await getDoc(profileReference);
+
+    if (profileSnapshot.exists()) {
+      const profile = profileSnapshot.data() as Profile;
+      if (profile.deletionRequestedAt == null) {
+        await updateDoc(profileReference, { deletionRequestedAt: timestamp, updatedAt: timestamp });
+      }
+    }
+    completed += 1;
+    report('Menandai permintaan penghapusan');
+
+    for (const name of WIPE_COLLECTIONS) {
+      const snapshot = await getDocs(this.collection(userId, name));
+      let batch = writeBatch(this.database);
+      let operations = 0;
+      for (const item of snapshot.docs) {
+        const data = item.data() as { deletedAt?: string | null };
+        if (data.deletedAt != null) continue;
+        batch.update(item.ref, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
+        operations += 1;
+        if (operations >= MAX_WIPE_BATCH) {
+          await batch.commit();
+          batch = writeBatch(this.database);
+          operations = 0;
+        }
+      }
+      if (operations > 0) await batch.commit();
+      await this.hardDeleteAll(userId, name, MAX_WIPE_BATCH);
+      completed += 1;
+      report(`Menghapus ${name}`);
+    }
+
+    for (const name of [COLLECTIONS.aiMemory, COLLECTIONS.chatLogs] as const) {
+      await this.hardDeleteAll(userId, name, MAX_WIPE_BATCH);
+      completed += 1;
+      report(`Menghapus ${name}`);
+    }
+
+    await this.hardDeleteAll(userId, COLLECTIONS.aiActionLog, MAX_AI_LOG_WIPE_BATCH);
+    completed += 1;
+    report('Menghapus log aksi AI');
+
+    if ((await getDoc(profileReference)).exists()) {
+      await deleteDoc(profileReference);
+    }
+    completed += 1;
+    report('Menghapus profil');
+
+    try {
+      if (typeof window !== 'undefined') {
+        const { deleteUser, getAuth } = await import('firebase/auth');
+        const current = getAuth().currentUser;
+        if (!current) throw new Error('Pengguna login tidak ditemukan.');
+        await deleteUser(current);
+      } else {
+        throw new Error('Akun login hanya bisa dihapus dari browser.');
+      }
+      completed += 1;
+      report('Selesai');
+      return { kind: 'done' };
+    } catch {
+      report('Selesai');
+      return {
+        kind: 'akun-login-tersisa',
+        message: 'Data sudah dihapus. Akun login belum bisa dihapus; masuk lagi untuk menuntaskannya.',
+      };
+    }
   }
 }
 

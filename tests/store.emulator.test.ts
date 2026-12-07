@@ -409,6 +409,130 @@ test('status completed atau cancelled menutup kantong tanpa menghapus goal', asy
   }
 });
 
+test('CloudRepository actions mengelola target tabungan lengkap', async () => {
+  const repository = cloudRepository();
+  await waitForCloudState(repository, (state) => state.status === 'ready');
+  const actions = repository.actions;
+  assert.ok(actions);
+  const store = storeFor();
+
+  await actions.createWallet({ name: 'Bank', type: 'Bank', openingBalance: 2_000_000 });
+  const seeded = await waitForCloudState(repository, (state) =>
+    state.status === 'ready' && state.pendingWrites === false && state.data.wallets.length === 1,
+  );
+  if (seeded.status !== 'ready') return;
+  const wallet = seeded.data.wallets[0];
+
+  await actions.createGoal({ name: 'Laptop', targetAmount: 5_000_000, deadline: null });
+  const created = await waitForCloudState(repository, (state) =>
+    state.status === 'ready' && state.pendingWrites === false && state.data.savingsGoals.length === 1,
+  );
+  if (created.status !== 'ready') return;
+  const goal = created.data.savingsGoals[0];
+  assert.ok(goal.pocketWalletId);
+  assert.equal(goal.status, 'active');
+  assert.equal(created.data.wallets.some((item) => item.id === goal.pocketWalletId), false);
+
+  const pocket = (await store.listWallets(ALICE)).find((item) => item.goalId === goal.id);
+  assert.ok(pocket);
+  assert.equal(pocket.type, 'savings');
+  assert.equal(pocket.balance, 0);
+
+  await actions.depositToGoal({
+    goalId: goal.id,
+    amount: 1_000_000,
+    fromWalletId: wallet.id,
+    date: today(),
+  });
+  const funded = await waitForCloudState(repository, (state) =>
+    state.status === 'ready'
+      && state.pendingWrites === false
+      && state.data.savingsGoals[0]?.collected === 1_000_000,
+  );
+  if (funded.status !== 'ready') return;
+  assert.equal(balanceOf(funded.data.wallets, wallet.id), 1_000_000);
+
+  await assert.rejects(
+    () => actions.withdrawFromGoal({
+      goalId: goal.id,
+      amount: 1_500_000,
+      toWalletId: wallet.id,
+      date: today(),
+    }),
+    /melebihi saldo/,
+  );
+
+  await actions.withdrawFromGoal({
+    goalId: goal.id,
+    amount: 1_000_000,
+    toWalletId: wallet.id,
+    date: today(),
+  });
+  const emptied = await waitForCloudState(repository, (state) =>
+    state.status === 'ready'
+      && state.pendingWrites === false
+      && state.data.savingsGoals[0]?.collected === 0,
+  );
+  if (emptied.status !== 'ready') return;
+  assert.equal(balanceOf(emptied.data.wallets, wallet.id), 2_000_000);
+
+  await actions.depositToGoal({
+    goalId: goal.id,
+    amount: 500_000,
+    fromWalletId: wallet.id,
+    date: today(),
+  });
+  await waitForCloudState(repository, (state) =>
+    state.status === 'ready' && state.pendingWrites === false && state.data.savingsGoals[0]?.collected === 500_000,
+  );
+  const beforeGoal = await adminData(['users', ALICE, 'goals', goal.id]);
+  const beforeWallet = await adminData(['users', ALICE, 'wallets', goal.pocketWalletId as string]);
+  await assert.rejects(
+    () => actions.closeGoal(goal.id, 'completed'),
+    (error) => error instanceof GoalHasBalanceError,
+  );
+  assert.deepEqual(await adminData(['users', ALICE, 'goals', goal.id]), beforeGoal);
+  assert.deepEqual(await adminData(['users', ALICE, 'wallets', goal.pocketWalletId as string]), beforeWallet);
+
+  await actions.withdrawFromGoal({
+    goalId: goal.id,
+    amount: 500_000,
+    toWalletId: wallet.id,
+    date: today(),
+  });
+  await waitForCloudState(repository, (state) =>
+    state.status === 'ready' && state.pendingWrites === false && state.data.savingsGoals[0]?.collected === 0,
+  );
+  await actions.closeGoal(goal.id, 'completed');
+  const closed = await waitForCloudState(repository, (state) =>
+    state.status === 'ready'
+      && state.pendingWrites === false
+      && state.data.savingsGoals.find((item) => item.id === goal.id)?.status === 'completed',
+  );
+  assert.equal(closed.status, 'ready');
+  assert.equal((await store.listWallets(ALICE)).some((item) => item.id === goal.pocketWalletId), false);
+
+  await actions.createGoal({ name: 'Liburan', targetAmount: 3_000_000, deadline: '2027-12-31' });
+  const second = await waitForCloudState(repository, (state) =>
+    state.status === 'ready'
+      && state.pendingWrites === false
+      && state.data.savingsGoals.some((item) => item.name === 'Liburan'),
+  );
+  if (second.status !== 'ready') return;
+  const holiday = second.data.savingsGoals.find((item) => item.name === 'Liburan');
+  assert.ok(holiday);
+  await actions.deleteGoal(holiday.id);
+  const deleted = await waitForCloudState(repository, (state) =>
+    state.status === 'ready'
+      && state.pendingWrites === false
+      && !state.data.savingsGoals.some((item) => item.id === holiday.id),
+  );
+  assert.equal(deleted.status, 'ready');
+  const remaining = await store.listWallets(ALICE);
+  assert.equal(remaining.some((item) => item.goalId === holiday.id), false);
+  assert.equal((await store.listGoals(ALICE)).some((item) => item.id === holiday.id), false);
+});
+
 test('recomputeBalances memperbaiki saldo dari transaksi aktif lewat admin', async () => {
   const store = storeFor();
   await bootstrapWithWallets(store);

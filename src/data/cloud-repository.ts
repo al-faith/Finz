@@ -18,13 +18,16 @@ import { localDateString, monthKey } from '../design/dates.ts';
 import { monthsInRange } from '../domain/history.ts';
 import { buildSnapshot, toSnapshotTransaction } from './cloud-mapper.ts';
 import type {
+  CreateGoalInput,
   CreateTransactionInput,
   CreateWalletInput,
+  DepositToGoalInput,
   FinanceActions,
   FinanceRepository,
   FinanceState,
   FinanceSnapshot,
   MonthTransactions,
+  WithdrawFromGoalInput,
 } from './repository.ts';
 import { createFirestoreFinzDataStore } from './v2/firestore-store.ts';
 import { monthBounds } from './v2/money.ts';
@@ -146,7 +149,60 @@ export class CloudRepository implements FinanceRepository {
           .updateProfile(this.uid, { displayName: name.trim() || null })
           .then(() => undefined),
       ),
+      createGoal: (input) => this.track(this.writeGoal(input)),
+      depositToGoal: (input) => this.track(this.writeDeposit(input)),
+      withdrawFromGoal: (input) => this.track(this.writeWithdraw(input)),
+      closeGoal: (goalId, status) => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .updateGoal(this.uid, goalId, { status })
+          .then(() => undefined),
+      ),
+      deleteGoal: (goalId) => this.track(
+        createFirestoreFinzDataStore(this.database).deleteGoal(this.uid, goalId),
+      ),
+      recomputeBalances: () => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .recomputeBalances(this.uid)
+          .then((adjusted) => ({ adjusted })),
+      ),
+      exportData: () => this.track(
+        createFirestoreFinzDataStore(this.database).exportAll(this.uid),
+      ),
+      wipeAllData: (options) => this.track(
+        createFirestoreFinzDataStore(this.database).wipeAllData(this.uid, options),
+      ),
     };
+  }
+
+  private async writeGoal(input: CreateGoalInput): Promise<void> {
+    await createFirestoreFinzDataStore(this.database).createGoal(this.uid, {
+      title: input.name.trim(),
+      targetAmount: input.targetAmount,
+      deadline: input.deadline || null,
+      status: 'active',
+      deletedAt: null,
+      version: 1,
+    });
+  }
+
+  private async writeDeposit(input: DepositToGoalInput): Promise<void> {
+    await createFirestoreFinzDataStore(this.database).depositToGoal(
+      this.uid,
+      input.goalId,
+      input.fromWalletId,
+      input.amount,
+      input.date || localDateString(),
+    );
+  }
+
+  private async writeWithdraw(input: WithdrawFromGoalInput): Promise<void> {
+    await createFirestoreFinzDataStore(this.database).withdrawFromGoal(
+      this.uid,
+      input.goalId,
+      input.toWalletId,
+      input.amount,
+      input.date || localDateString(),
+    );
   }
 
   private track<T>(operation: Promise<T>): Promise<T> {

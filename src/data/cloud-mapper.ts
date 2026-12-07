@@ -51,6 +51,7 @@ export function toSnapshotTransaction(transaction: TransactionDocument): Snapsho
     title: transaction.description,
     categoryId: transaction.categoryId ?? '',
     walletId: transaction.walletId,
+    toWalletId: transaction.toWalletId ?? null,
     type: transaction.type,
     amount: transaction.amount,
     date: transaction.date,
@@ -91,14 +92,22 @@ export function buildSnapshot(input: CloudSnapshotInput): CloudSnapshotResult {
     };
   });
 
-  const savingsGoals: SavingsGoal[] = input.goals.map((goal) => ({
-    id: goal.id,
-    name: goal.title,
-    target: goal.targetAmount,
-    collected: goalCollected(goal, input.wallets),
-    deadline: goal.deadline ?? '',
-    monthlyHabit: 0,
-  }));
+  const savingsGoals: SavingsGoal[] = input.goals.map((goal) => {
+    const pocket = input.wallets.find((wallet) =>
+      wallet.type === 'savings' && wallet.deletedAt == null && wallet.goalId === goal.id,
+    );
+    return {
+      id: goal.id,
+      name: goal.title,
+      target: goal.targetAmount,
+      collected: goalCollected(goal, input.wallets),
+      deadline: goal.deadline ?? '',
+      monthlyHabit: 0,
+      pocketWalletId: pocket?.id,
+      status: goal.status,
+      createdAt: goal.createdAt,
+    };
+  });
 
   return {
     snapshot: {
