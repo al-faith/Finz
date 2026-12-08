@@ -783,6 +783,7 @@ export class FirestoreFinzDataStore implements FinzDataStore {
       report('Selesai');
       return { kind: 'done' };
     } catch {
+      completed += 1;
       report('Selesai');
       return {
         kind: 'akun-login-tersisa',

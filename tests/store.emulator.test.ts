@@ -9,7 +9,7 @@ import {
 import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, setDoc, updateDoc, writeBatch, type Firestore, type Query, type QuerySnapshot, type Unsubscribe } from 'firebase/firestore';
 
 import { CloudRepository, type CloudSubscribe, type CloudVisibilitySource } from '../src/data/cloud-repository.ts';
-import type { FinanceState } from '../src/data/repository.ts';
+import type { FinanceState, WipeProgress } from '../src/data/repository.ts';
 import { createFirestoreFinzDataStore, GoalHasBalanceError } from '../src/data/v2/firestore-store.ts';
 import { goalCollected, monthBounds, periodSummary } from '../src/data/v2/money.ts';
 import type { NewGoal, NewTransaction, Wallet } from '../src/data/v2/models.ts';
@@ -124,6 +124,52 @@ async function seedTransactionDocuments(
         });
       }
       await batch.commit();
+    }
+  });
+}
+
+const WIPE_SUBCOLLECTIONS = [
+  'wallets',
+  'categories',
+  'transactions',
+  'budgets',
+  'goals',
+  'recurring_rules',
+  'debts',
+  'ai_memory',
+  'chat_logs',
+  'ai_action_log',
+] as const;
+
+async function countWipeDocuments(userId: string): Promise<Record<string, number>> {
+  return adminRead(async (database) => {
+    const counts: Record<string, number> = {};
+    for (const name of WIPE_SUBCOLLECTIONS) {
+      counts[name] = (await getDocs(collection(database, 'users', userId, name))).size;
+    }
+    return counts;
+  });
+}
+
+async function seedWipeExtras(userId: string): Promise<void> {
+  const timestamp = new Date().toISOString();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const database = context.firestore();
+    const entries: Array<[string, string]> = [
+      ['budgets', 'budget_wipe'],
+      ['recurring_rules', 'rule_wipe'],
+      ['debts', 'debt_wipe'],
+      ['ai_memory', 'memory_wipe'],
+      ['chat_logs', 'chat_wipe'],
+    ];
+    for (const [name, id] of entries) {
+      await setDoc(doc(database, 'users', userId, name, id), { deletedAt: timestamp });
+    }
+    for (let index = 0; index < 25; index += 1) {
+      await setDoc(doc(database, 'users', userId, 'ai_action_log', `action_${index}`), {
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 86_400_000),
+      });
     }
   });
 }
@@ -256,6 +302,94 @@ test('bootstrap dengan wipe pending tidak membuat apa pun', async () => {
     assert.equal(wallets.size, 2);
     assert.equal(categories.size, 9);
   });
+});
+
+test('wipeAllData menghapus semua data akun dan aman diulang', async () => {
+  const store = storeFor();
+  await bootstrapWithWallets(store);
+  await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+  await store.createGoal(ALICE, goal());
+  await seedWipeExtras(ALICE);
+
+  const progress: WipeProgress[] = [];
+  const first = await store.wipeAllData(ALICE, { onProgress: (item) => progress.push(item) });
+  assert.equal(first.kind, 'akun-login-tersisa');
+  assert.equal(progress.length, 13);
+  assert.equal(progress.at(-1)?.percent, 100);
+  assert.equal(
+    progress.every((item, index) => index === 0 || item.percent >= progress[index - 1].percent),
+    true,
+  );
+
+  const counts = await countWipeDocuments(ALICE);
+  for (const name of WIPE_SUBCOLLECTIONS) assert.equal(counts[name], 0);
+  assert.equal(await adminData(['users', ALICE]), undefined);
+
+  const second = await store.wipeAllData(ALICE);
+  assert.equal(second.kind, 'akun-login-tersisa');
+  assert.deepEqual(await countWipeDocuments(ALICE), counts);
+});
+
+test('wipeAllData dapat dilanjutkan setelah berhenti di tengah', async () => {
+  const store = storeFor();
+  await bootstrapWithWallets(store);
+  await store.createTransaction(ALICE, transaction({
+    type: 'income',
+    amount: 1_000_000,
+    categoryId: 'category_salary',
+    description: 'Gaji',
+  }));
+
+  await assert.rejects(
+    () => store.wipeAllData(ALICE, {
+      onProgress: ({ stage }) => {
+        if (stage === 'Menghapus wallets') throw new Error('terhenti');
+      },
+    }),
+    /terhenti/,
+  );
+
+  const profile = await adminData(['users', ALICE]);
+  assert.notEqual(profile?.deletionRequestedAt, null);
+  const partial = await countWipeDocuments(ALICE);
+  assert.equal(partial.wallets, 0);
+  assert.equal(partial.categories, 9);
+  assert.equal(partial.transactions, 1);
+
+  const bootstrap = await store.ensureBootstrap(ALICE, 'Alice');
+  assert.deepEqual(bootstrap, { kind: 'wipe-pending' });
+
+  const resumed = await store.wipeAllData(ALICE);
+  assert.equal(resumed.kind, 'akun-login-tersisa');
+  const final = await countWipeDocuments(ALICE);
+  for (const name of WIPE_SUBCOLLECTIONS) assert.equal(final[name], 0);
+  assert.equal(await adminData(['users', ALICE]), undefined);
+});
+
+test('wipeAllData menghapus ai_action_log dalam batch maksimal 10', async () => {
+  const store = storeFor();
+  await bootstrapWithWallets(store);
+  await seedWipeExtras(ALICE);
+
+  const target = store as unknown as {
+    hardDeleteAll(userId: string, name: string, batchSize: number): Promise<void>;
+  };
+  const original = target.hardDeleteAll.bind(store);
+  const sizes: number[] = [];
+  target.hardDeleteAll = async (userId, name, batchSize) => {
+    if (name === 'ai_action_log') sizes.push(batchSize);
+    await original(userId, name, batchSize);
+  };
+
+  const result = await store.wipeAllData(ALICE);
+  assert.equal(result.kind, 'akun-login-tersisa');
+  assert.deepEqual(sizes, [10]);
+  assert.equal((await countWipeDocuments(ALICE)).ai_action_log, 0);
 });
 
 test('pemasukan, pengeluaran, dan transfer mengubah saldo dompet secara atomik', async () => {

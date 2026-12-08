@@ -6,6 +6,9 @@ import type {
   ExportData,
   FinanceRepository,
   RecomputeResult,
+  WipeOptions,
+  WipeProgress,
+  WipeResult,
 } from '../data/repository';
 import { AddWalletSheet } from '../components/AddWalletSheet';
 import { CatatSheet } from '../components/CatatSheet';
@@ -60,6 +63,87 @@ function LoadingScreen({
     >
       <span className="fz-brand-mark">F</span>
       <p>{message}</p>
+    </div>
+  );
+}
+
+function WipePendingScreen({
+  theme,
+  motion,
+  onContinue,
+}: {
+  theme: 'light' | 'dark';
+  motion: MotionPreference;
+  onContinue: (options?: WipeOptions) => Promise<WipeResult>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<WipeProgress>({ stage: 'Menyiapkan', percent: 0 });
+  const [result, setResult] = useState<WipeResult | null>(null);
+  const [notice, setNotice] = useState('');
+
+  async function run() {
+    setBusy(true);
+    setNotice('');
+    setProgress({ stage: 'Menyiapkan', percent: 0 });
+    try {
+      const outcome = await onContinue({ onProgress: setProgress });
+      setResult(outcome);
+      setBusy(false);
+      if (outcome.kind === 'done') window.setTimeout(() => window.location.reload(), 1400);
+    } catch {
+      setBusy(false);
+      setNotice('Penghapusan belum bisa dilanjutkan. Coba lagi.');
+    }
+  }
+
+  return (
+    <div className="fz-app fz-wipe-pending" data-theme={theme} data-motion={motion}>
+      <div className="fz-card fz-wipe-card" role="status" aria-live="polite">
+        <span className="fz-brand-mark">F</span>
+        {result ? (
+          <>
+            <h1 className="fz-section-title">
+              {result.kind === 'done' ? 'Semua data sudah dihapus.' : 'Data sudah dihapus.'}
+            </h1>
+            <p className="fz-settings-copy">
+              {result.kind === 'done'
+                ? 'Aplikasi akan dimuat ulang sebagai akun baru.'
+                : result.message}
+            </p>
+            <button className="fz-primary-button" type="button" onClick={() => window.location.reload()}>
+              Muat ulang aplikasi
+            </button>
+          </>
+        ) : (
+          <>
+            <h1 className="fz-section-title">Penghapusan data belum selesai.</h1>
+            <p className="fz-settings-copy">
+              Data akun ini sedang dihapus. Lanjutkan agar tidak ada data yang tersisa.
+            </p>
+            {busy ? (
+              <>
+                <p className="fz-settings-copy">{progress.stage}...</p>
+                <div
+                  className="fz-wipe-progress"
+                  role="progressbar"
+                  aria-label="Progres penghapusan"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress.percent}
+                >
+                  <span style={{ transform: `scaleX(${progress.percent / 100})` }} />
+                </div>
+                <p className="fz-settings-copy">{progress.percent}%</p>
+              </>
+            ) : (
+              <button className="fz-primary-button" type="button" onClick={() => void run()}>
+                Lanjutkan penghapusan
+              </button>
+            )}
+            {notice && <p className="fz-form-notice">{notice}</p>}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -224,6 +308,15 @@ export default function NewFinzApp() {
     return actions.exportData();
   }
 
+  function wipeAllData(options?: WipeOptions): Promise<WipeResult> {
+    const actions = repository?.actions;
+    if (!actions) return Promise.reject(new Error('Mode demo: data tidak disimpan.'));
+    return actions.wipeAllData(options).then((result) => {
+      window.localStorage.removeItem(NAME_PROMPT_KEY);
+      return result;
+    });
+  }
+
   function notify(message: string, actionLabel?: string, onAction?: () => void) {
     setToast({ id: Date.now(), message, actionLabel, onAction });
   }
@@ -298,7 +391,7 @@ export default function NewFinzApp() {
   }
 
   if (snapshot.status === 'wipe-pending') {
-    return <LoadingScreen message="Penghapusan data belum selesai. Muat ulang setelah proses selesai." theme={theme} motion={motion} enter={false} />;
+    return <WipePendingScreen theme={theme} motion={motion} onContinue={wipeAllData} />;
   }
 
   const data = snapshot.data;
@@ -375,6 +468,7 @@ export default function NewFinzApp() {
                 onSaveName={saveDisplayName}
                 onRecompute={repository?.actions ? recomputeBalances : undefined}
                 onExport={repository?.actions ? exportData : undefined}
+                onWipe={repository?.actions ? wipeAllData : undefined}
                 onNotify={notify}
                 onNavigate={navigate}
               />

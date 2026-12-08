@@ -7,7 +7,15 @@ import { Icon } from '../components/Icon';
 import { Row, Stack } from '../components/layout';
 import { Sheet } from '../components/Sheet';
 import { Avatar } from '../components/ui';
-import type { ExportData, FinanceRepositoryMode, FinanceSnapshot, RecomputeResult } from '../data/repository';
+import type {
+  ExportData,
+  FinanceRepositoryMode,
+  FinanceSnapshot,
+  RecomputeResult,
+  WipeOptions,
+  WipeProgress,
+  WipeResult,
+} from '../data/repository';
 import { localDateString } from '../design/dates';
 import { getInitials } from '../design/format';
 import {
@@ -58,21 +66,14 @@ export function SettingsScreen({
   onSaveName: (name: string) => void;
   onRecompute?: () => Promise<RecomputeResult>;
   onExport?: () => Promise<ExportData>;
-  onWipe?: () => void;
+  onWipe?: (options?: WipeOptions) => Promise<WipeResult>;
   onNotify: (message: string) => void;
   onNavigate: (route: AppRoute) => void;
 }) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [recomputeOpen, setRecomputeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-
-  function runDataAction(action?: () => void) {
-    if (mode === 'demo') {
-      dataNotice(onNotify);
-      return;
-    }
-    action?.();
-  }
+  const [wipeOpen, setWipeOpen] = useState(false);
 
   function openExport() {
     if (mode === 'demo') {
@@ -80,6 +81,14 @@ export function SettingsScreen({
       return;
     }
     if (onExport) setExportOpen(true);
+  }
+
+  function openWipe() {
+    if (mode === 'demo') {
+      dataNotice(onNotify);
+      return;
+    }
+    if (onWipe) setWipeOpen(true);
   }
 
   return (
@@ -175,7 +184,7 @@ export function SettingsScreen({
             </span>
             <Icon name="chevron-right" size={18} />
           </button>
-          <button className="fz-settings-row fz-settings-row-danger" type="button" onClick={() => runDataAction(onWipe)}>
+          <button className="fz-settings-row fz-settings-row-danger" type="button" onClick={openWipe}>
             <span className="fz-settings-row-icon"><Icon name="trash" size={18} /></span>
             <span className="fz-settings-row-copy">
               <strong>Hapus semua data</strong>
@@ -233,7 +242,163 @@ export function SettingsScreen({
           onNotify={onNotify}
         />
       )}
+
+      {wipeOpen && onWipe && (
+        <WipeSheet
+          onClose={() => setWipeOpen(false)}
+          onRun={onWipe}
+          onNotify={onNotify}
+        />
+      )}
     </Stack>
+  );
+}
+
+function WipeSheet({
+  onClose,
+  onRun,
+  onNotify,
+}: {
+  onClose: () => void;
+  onRun: (options?: WipeOptions) => Promise<WipeResult>;
+  onNotify: (message: string) => void;
+}) {
+  const [step, setStep] = useState<'confirm' | 'progress' | 'result'>('confirm');
+  const [typed, setTyped] = useState('');
+  const [progress, setProgress] = useState<WipeProgress>({ stage: 'Menyiapkan', percent: 0 });
+  const [result, setResult] = useState<WipeResult | null>(null);
+  const [notice, setNotice] = useState('');
+  const busy = step === 'progress';
+  const canRun = typed.trim() === 'HAPUS';
+
+  async function run() {
+    if (!canRun) return;
+    setNotice('');
+    setProgress({ stage: 'Menyiapkan', percent: 0 });
+    setStep('progress');
+    try {
+      const outcome = await onRun({ onProgress: setProgress });
+      setResult(outcome);
+      setStep('result');
+      if (outcome.kind === 'done') {
+        onNotify('Semua data sudah dihapus.');
+        window.setTimeout(() => window.location.reload(), 1400);
+      } else {
+        onNotify('Data sudah dihapus. Akun login belum bisa dihapus.');
+      }
+    } catch {
+      setTyped('');
+      setStep('confirm');
+      setNotice('Data belum bisa dihapus. Coba lagi.');
+    }
+  }
+
+  return (
+    <Sheet
+      onClose={() => {
+        if (!busy && step !== 'result') onClose();
+      }}
+      labelledBy="fz-wipe-title"
+    >
+      {(close) => (
+        <>
+          <div className="fz-sheet-handle" aria-hidden="true" />
+          <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Data</p>
+              <h2 className="fz-display" id="fz-wipe-title">Hapus semua data</h2>
+            </Stack>
+            {step !== 'result' && (
+              <button
+                className="fz-icon-button"
+                type="button"
+                aria-label="Tutup"
+                disabled={busy}
+                onClick={() => close()}
+              >
+                <Icon name="close" size={20} />
+              </button>
+            )}
+          </Row>
+
+          <Stack className="fz-sheet-body" gap={3}>
+            {step === 'confirm' && (
+              <>
+                <p className="fz-form-warning">
+                  Semua dompet, transaksi, target tabungan, dan riwayat Sen akan dihapus. Tindakan ini tidak bisa
+                  dibatalkan.
+                </p>
+                <label className="fz-field">
+                  <span>Ketik HAPUS untuk melanjutkan</span>
+                  <input
+                    value={typed}
+                    autoComplete="off"
+                    aria-label="Ketik HAPUS untuk melanjutkan"
+                    onChange={(event) => {
+                      setTyped(event.target.value);
+                      setNotice('');
+                    }}
+                  />
+                </label>
+                {notice && <p className="fz-form-notice">{notice}</p>}
+              </>
+            )}
+
+            {step === 'progress' && (
+              <>
+                <p className="fz-settings-copy">{progress.stage}...</p>
+                <div
+                  className="fz-wipe-progress"
+                  role="progressbar"
+                  aria-label="Progres penghapusan"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress.percent}
+                >
+                  <span style={{ transform: `scaleX(${progress.percent / 100})` }} />
+                </div>
+                <p className="fz-settings-copy">{progress.percent}%</p>
+                <p className="fz-form-warning">Jangan tutup halaman ini sampai proses selesai.</p>
+              </>
+            )}
+
+            {step === 'result' && result && (
+              <>
+                {result.kind === 'done' ? (
+                  <>
+                    <p className="fz-settings-copy">Semua data sudah dihapus.</p>
+                    <p className="fz-settings-copy">Aplikasi akan dimuat ulang sebagai akun baru.</p>
+                  </>
+                ) : (
+                  <p className="fz-settings-copy">{result.message}</p>
+                )}
+              </>
+            )}
+          </Stack>
+
+          <Stack as="footer" className="fz-sheet-footer">
+            {step === 'confirm' && (
+              <>
+                <button
+                  className="fz-danger-button"
+                  type="button"
+                  disabled={!canRun}
+                  onClick={() => void run()}
+                >
+                  Hapus semua data
+                </button>
+                <button className="fz-secondary-button" type="button" onClick={() => close()}>Batal</button>
+              </>
+            )}
+            {step === 'result' && (
+              <button className="fz-primary-button" type="button" onClick={() => window.location.reload()}>
+                Muat ulang aplikasi
+              </button>
+            )}
+          </Stack>
+        </>
+      )}
+    </Sheet>
   );
 }
 
