@@ -802,7 +802,64 @@ async function runViewport(browser, width, height) {
 
     await clickTab(page, 'Tabungan');
     await page.waitForTimeout(250);
+    const tabunganNav = page.locator('.fz-mobile-nav-overlay');
+    if (await tabunganNav.isVisible() && (await tabunganNav.getAttribute('data-state')) === 'expanded') {
+      await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
+      await page.waitForTimeout(400);
+    }
     record(label, 'tanpa overflow horizontal Tabungan', await hasNoOverflow(page));
+    const savingsMetrics = await page.evaluate(() => {
+      const list = document.querySelector('.fz-goal-list');
+      const layout = document.querySelector('.fz-savings-layout');
+      const cards = Array.from(document.querySelectorAll('.fz-goal-card'));
+      const nodes = cards.flatMap((card) => Array.from(card.querySelectorAll('h2, p, strong, small, span')));
+      const clipped = nodes.filter((node) => {
+        const style = getComputedStyle(node);
+        return style.textOverflow === 'ellipsis'
+          || node.scrollWidth > node.clientWidth + 1
+          || node.scrollHeight > node.clientHeight + 1;
+      });
+      return {
+        cards: cards.length,
+        clipped: clipped.map((node) => (node.textContent ?? '').trim()).filter(Boolean).slice(0, 3),
+        listGap: list ? Number.parseFloat(getComputedStyle(list).rowGap) || 0 : 0,
+        layoutGap: layout ? Number.parseFloat(getComputedStyle(layout).rowGap) || 0 : 0,
+      };
+    });
+    record(
+      label,
+      'daftar target demo tampil tanpa teks terpotong',
+      savingsMetrics.cards >= 1 && savingsMetrics.clipped.length === 0,
+      `cards=${savingsMetrics.cards}, clipped=${JSON.stringify(savingsMetrics.clipped)}`,
+    );
+    record(
+      label,
+      'jarak antar kartu target minimal 16px',
+      savingsMetrics.listGap >= 15.5,
+      `gap=${savingsMetrics.listGap}`,
+    );
+    if (width >= 1024) {
+      record(
+        label,
+        'celah kartu tabungan desktop tidak lebih dari 48px',
+        savingsMetrics.layoutGap <= 48.5,
+        `layoutGap=${savingsMetrics.layoutGap}`,
+      );
+    }
+    await page.locator('.fz-goal-button').first().click();
+    await page.locator('#fz-goal-detail-title').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(350);
+    record(label, 'ketuk kartu target membuka detail', await page.locator('#fz-goal-detail-title').isVisible());
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-tabungan-detail.png`) });
+    await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
+    await page.waitForTimeout(450);
+    await page.locator('.fz-summary-action').click();
+    await page.locator('#fz-goal-create-title').waitFor({ timeout: 5_000 });
+    await page.waitForTimeout(350);
+    record(label, 'tombol Buat target membuka lembar target', await page.locator('#fz-goal-create-title').isVisible());
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-buat-target.png`) });
+    await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
+    await page.waitForTimeout(450);
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-tabungan.png`) });
 
     await page.goto(`${BASE_URL}/app/pengaturan`, { waitUntil: 'networkidle' });
@@ -814,6 +871,57 @@ async function runViewport(browser, width, height) {
       await page.waitForTimeout(400);
     }
     record(label, 'tanpa overflow horizontal Pengaturan', await hasNoOverflow(page));
+    const settingsMetrics = await page.evaluate(() => {
+      const sections = Array.from(document.querySelectorAll('.fz-settings-section'));
+      const rows = Array.from(document.querySelectorAll('.fz-settings-row'));
+      const rects = sections.map((section) => section.getBoundingClientRect());
+      const gaps = rects.slice(1).map((rect, index) => rect.top - rects[index].bottom);
+      return {
+        sections: sections.length,
+        labels: sections.map((section) => section.querySelector('.fz-eyebrow')?.textContent?.trim() ?? ''),
+        rowHeights: rows.map((row) => row.getBoundingClientRect().height),
+        minGap: gaps.length > 0 ? Math.min(...gaps) : 0,
+        maxGap: gaps.length > 0 ? Math.max(...gaps) : 0,
+      };
+    });
+    const expectedSections = ['Profil', 'Tampilan', 'Data', 'Sen', 'Tentang'];
+    record(
+      label,
+      'semua bagian Pengaturan tampil',
+      settingsMetrics.sections === expectedSections.length
+        && expectedSections.every((name) => settingsMetrics.labels.includes(name)),
+      `sections=${settingsMetrics.sections}, labels=${settingsMetrics.labels.join('|')}`,
+    );
+    record(
+      label,
+      'baris Pengaturan minimal 56px dan jarak kartu minimal 16px',
+      settingsMetrics.rowHeights.length === 3
+        && settingsMetrics.rowHeights.every((height) => height >= 55.5)
+        && settingsMetrics.minGap >= 15.5,
+      `rows=${settingsMetrics.rowHeights.map((height) => height.toFixed(1)).join('/')}, minGap=${settingsMetrics.minGap.toFixed(1)}`,
+    );
+    if (width >= 1024) {
+      record(
+        label,
+        'celah kartu Pengaturan desktop tidak lebih dari 48px',
+        settingsMetrics.maxGap <= 48.5,
+        `maxGap=${settingsMetrics.maxGap.toFixed(1)}`,
+      );
+    }
+    const demoNotices = [];
+    for (const rowName of ['Hitung ulang saldo', 'Ekspor data', 'Hapus semua data']) {
+      await page.locator('.fz-settings-row').filter({ hasText: rowName }).click();
+      await page.waitForTimeout(150);
+      const toast = page.locator('.fz-toast');
+      await toast.waitFor({ timeout: 3_000 });
+      demoNotices.push((await toast.innerText()).includes('Mode demo: data tidak disimpan.'));
+    }
+    record(
+      label,
+      'tombol aksi data demo menampilkan catatan demo',
+      demoNotices.every(Boolean),
+      demoNotices.join('/'),
+    );
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-pengaturan.png`) });
 
     const motionState = () => page.evaluate(() => {
@@ -928,6 +1036,18 @@ async function buildContactSheet(browser, width, height, columns, fileName, entr
         await shotPage.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
         await shotPage.waitForTimeout(400);
       }
+      if (entry.goalDetail) {
+        await shotPage.locator('.fz-goal-button').first().waitFor({ timeout: 5_000 });
+        await shotPage.locator('.fz-goal-button').first().click();
+        await shotPage.locator('#fz-goal-detail-title').waitFor({ timeout: 5_000 });
+        await shotPage.waitForTimeout(400);
+      }
+      if (entry.createGoal) {
+        await shotPage.locator('.fz-summary-action').waitFor({ timeout: 5_000 });
+        await shotPage.locator('.fz-summary-action').click();
+        await shotPage.locator('#fz-goal-create-title').waitFor({ timeout: 5_000 });
+        await shotPage.waitForTimeout(400);
+      }
       const image = await shotPage.screenshot();
       shots.push({ label: entry.label, src: `data:image/png;base64,${image.toString('base64')}` });
     }
@@ -1019,6 +1139,16 @@ try {
   await buildContactSheet(browser, 1280, 800, 2, 'kontak-1280.png', [
     { label: 'Beranda', path: '/app' },
     { label: 'Transaksi', path: '/app/transaksi' },
+    { label: 'Tabungan', path: '/app/tabungan' },
+    { label: 'Pengaturan', path: '/app/pengaturan' },
+  ]);
+  await buildContactSheet(browser, 390, 844, 4, 'kontak-C1-390.png', [
+    { label: 'Tabungan daftar', path: '/app/tabungan' },
+    { label: 'Detail target', path: '/app/tabungan', goalDetail: true },
+    { label: 'Buat target', path: '/app/tabungan', createGoal: true },
+    { label: 'Pengaturan', path: '/app/pengaturan' },
+  ]);
+  await buildContactSheet(browser, 1280, 800, 2, 'kontak-C1-1280.png', [
     { label: 'Tabungan', path: '/app/tabungan' },
     { label: 'Pengaturan', path: '/app/pengaturan' },
   ]);

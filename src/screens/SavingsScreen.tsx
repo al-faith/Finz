@@ -112,10 +112,6 @@ export function SavingsScreen({
   );
 
   function openCreate() {
-    if (!actions) {
-      onNotify('Mode demo: data tidak disimpan.');
-      return;
-    }
     setCreateOpen(true);
   }
 
