@@ -10,7 +10,7 @@ import { Sheet } from '../components/Sheet';
 import { Progress } from '../components/ui';
 import { WalletSelect } from '../components/WalletSelect';
 import { shiftDate } from '../design/dates';
-import { formatDateShort, formatMoney, formatMonthYear, getInitials } from '../design/format';
+import { formatDateShort, formatMoney, formatMonthYear } from '../design/format';
 import type {
   FinanceActions,
   FinanceRepository,
@@ -38,8 +38,15 @@ function statusIcon(status: SavingsStatus): IconName {
   return 'help';
 }
 
+function statusTone(status: SavingsStatus): 'good' | 'warn' | 'late' | 'neutral' {
+  if (status === 'Di jalur') return 'good';
+  if (status === 'Agak terlambat') return 'warn';
+  if (status === 'Terlambat') return 'late';
+  return 'neutral';
+}
+
 function statusLabel(status: SavingsStatus): string {
-  return status === 'tanpa-proyeksi' ? 'Belum ada riwayat setoran' : status;
+  return status === 'tanpa-proyeksi' ? 'Belum ada riwayat' : status;
 }
 
 function addMonths(value: string, months: number): string {
@@ -111,6 +118,12 @@ export function SavingsScreen({
     data.today,
   );
 
+  const totalRemaining = Math.max(0, summary.totalTarget - summary.totalCollected);
+  const onTrackCount = summary.rows.filter(({ metrics }) => metrics.status === 'Di jalur').length;
+  const needCatchUpCount = summary.rows.filter(
+    ({ metrics }) => metrics.status === 'Agak terlambat' || metrics.status === 'Terlambat',
+  ).length;
+
   function openCreate() {
     setCreateOpen(true);
   }
@@ -128,55 +141,92 @@ export function SavingsScreen({
       <PageHeader
         eyebrow="Rencana"
         title="Tabungan"
-        initials={getInitials(data.profile.displayName)}
+        description="Pantau progres dan atur setoran targetmu."
         onOpenSettings={onSettings}
       />
 
       {activeGoals.length === 0 ? (
-        <Stack className="fz-card fz-savings-empty" gap={3}>
-          <span className="fz-note-icon"><Icon name="target" size={20} /></span>
-          <Stack gap={1}>
+        <Stack className="fz-card fz-savings-empty" gap={4}>
+          <span className="fz-goal-icon fz-goal-icon-lg"><Icon name="target" size={24} /></span>
+          <Stack gap={1} className="fz-savings-empty-copy">
             <h2 className="fz-section-title">Belum ada target tabungan</h2>
-            <p className="fz-muted-small">Mulai dari satu target kecil. Setoran bisa kapan saja.</p>
+            <p className="fz-muted-small">
+              Mulai dari satu target kecil. Setiap target punya kantong tabungan terpisah dan bisa disetor kapan saja.
+            </p>
           </Stack>
-          <button className="fz-primary-button" type="button" onClick={openCreate}>
-            Buat target pertama
+          <button className="fz-primary-button fz-summary-action" type="button" onClick={openCreate}>
+            <Icon name="plus" size={18} /> Buat target pertama
           </button>
         </Stack>
       ) : (
         <div className="fz-savings-layout">
-          <Stack as="section" className="fz-savings-summary-card fz-number-card fz-savings-summary-area" gap={2}>
+          <Stack as="section" className="fz-savings-summary-card fz-number-card fz-savings-summary-area" gap={3}>
             <Row className="fz-card-top">
-              <span className="fz-card-label">Tabungan</span>
+              <span className="fz-card-label">Total di tabungan</span>
               <span className="fz-percent-pill">{summary.progress}%</span>
             </Row>
-            <h2 className="fz-card-title">{summary.activeCount} target aktif</h2>
-            <Row className="fz-card-figure" align="baseline" gap={2}>
-              <p className="fz-card-amount">{formatMoney(summary.totalCollected)}</p>
-              <span className="fz-card-support">dari {formatMoney(summary.totalTarget)}</span>
-            </Row>
+            <Stack gap={1}>
+              <Row className="fz-card-figure" align="baseline" gap={2}>
+                <p className="fz-card-amount fz-savings-hero-amount">{formatMoney(summary.totalCollected)}</p>
+                <span className="fz-card-support">dari {formatMoney(summary.totalTarget)}</span>
+              </Row>
+              <span className="fz-card-support">{summary.activeCount} target aktif</span>
+            </Stack>
             <Progress value={summary.progress} label={`Total tabungan ${summary.progress}%`} />
-            <Row className="fz-card-bottom" align="center" justify="space-between" gap={2}>
-              <span className="fz-card-link">Terkumpul dari semua target</span>
+            <Row className="fz-card-bottom fz-savings-hero-foot" align="center" justify="space-between" gap={3}>
+              <Row className="fz-savings-hero-stats" gap={4}>
+                <Stack gap={1}>
+                  <span className="fz-card-label">Sisa target</span>
+                  <strong className="fz-savings-hero-stat">{formatMoney(totalRemaining)}</strong>
+                </Stack>
+                <Stack gap={1}>
+                  <span className="fz-card-label">30 hari terakhir</span>
+                  <strong className="fz-savings-hero-stat">{formatMoney(depositsLast30)}</strong>
+                </Stack>
+              </Row>
               <button className="fz-summary-action" type="button" onClick={openCreate}>
                 <Icon name="plus" size={16} /> Buat target
               </button>
             </Row>
           </Stack>
 
-          <Stack as="aside" className="fz-card fz-savings-side" gap={3}>
-            <p className="fz-eyebrow">Bulan ini</p>
+          <Stack as="aside" className="fz-card fz-savings-side" gap={4}>
             <Stack gap={1}>
-              <span className="fz-muted-small">Setoran disarankan semua target</span>
-              <strong className="fz-side-amount">{formatMoney(summary.suggestedTotal)}</strong>
+              <p className="fz-eyebrow">Ritme menabung</p>
+              <h2 className="fz-section-title">Rencana bulan ini</h2>
             </Stack>
-            <Stack gap={1}>
-              <span className="fz-muted-small">Setoran 30 hari terakhir</span>
-              <strong className="fz-side-amount">{formatMoney(depositsLast30)}</strong>
+            <Grid className="fz-savings-metric-grid" gap={3}>
+              <Stack className="fz-savings-metric-box" gap={1}>
+                <span className="fz-muted-small">Disarankan / bulan</span>
+                <strong className="fz-side-amount">{formatMoney(summary.suggestedTotal)}</strong>
+              </Stack>
+              <Stack className="fz-savings-metric-box" gap={1}>
+                <span className="fz-muted-small">Setoran 30 hari</span>
+                <strong className="fz-side-amount">{formatMoney(depositsLast30)}</strong>
+              </Stack>
+            </Grid>
+            <Stack className="fz-savings-rhythm-note" gap={1}>
+              <span className="fz-card-label">Status target</span>
+              <p className="fz-settings-copy">
+                {needCatchUpCount > 0
+                  ? `${onTrackCount} target di jalur, ${needCatchUpCount} target perlu tambahan setoran agar sesuai tenggat.`
+                  : onTrackCount > 0
+                    ? `${onTrackCount} dari ${summary.activeCount} target berada di jalur.`
+                    : 'Tambahkan setoran pertama untuk melihat proyeksi penyelesaian targetmu.'}
+              </p>
             </Stack>
+            <button className="fz-secondary-button fz-savings-side-cta" type="button" onClick={openCreate}>
+              <Icon name="plus" size={16} /> Tambah target baru
+            </button>
           </Stack>
 
           <Stack className="fz-savings-list-area" gap={3} id="rencana-tabungan">
+            <Row className="fz-section-head" align="baseline" justify="space-between">
+              <Stack gap={1}>
+                <p className="fz-eyebrow">Target aktif</p>
+                <h2 className="fz-section-title">Daftar target ({summary.activeCount})</h2>
+              </Stack>
+            </Row>
             {habitsState.failed && (
               <p className="fz-form-notice">Riwayat setoran belum bisa dimuat.</p>
             )}
@@ -188,32 +238,76 @@ export function SavingsScreen({
             ) : (
               <Grid className="fz-goal-list">
                 {summary.rows.map(({ goal, metrics }) => (
-                  <button
-                    type="button"
-                    className="fz-card fz-goal-card fz-goal-button"
-                    key={goal.id}
-                    onClick={() => setDetailGoalId(goal.id)}
-                  >
-                    <Row className="fz-goal-head" align="flex-start" justify="space-between" gap={3}>
-                      <Stack gap={1}>
-                        <h2 className="fz-section-title">{goal.name}</h2>
-                        <p className="fz-muted-small">
-                          {goal.deadline ? formatMonthYear(goal.deadline) : 'Tanpa tenggat'}
-                        </p>
-                      </Stack>
-                      <span className="fz-status">
-                        <Icon name={statusIcon(metrics.status)} size={12} /> {statusLabel(metrics.status)}
-                      </span>
+                  <article className="fz-card fz-goal-card" key={goal.id}>
+                    <button
+                      type="button"
+                      className="fz-goal-button"
+                      onClick={() => setDetailGoalId(goal.id)}
+                    >
+                      <Row className="fz-goal-head" align="flex-start" justify="space-between" gap={3}>
+                        <Row className="fz-goal-title-group" align="center" gap={3}>
+                          <span className="fz-goal-icon" aria-hidden="true">
+                            <Icon name="target" size={18} />
+                          </span>
+                          <Stack gap={1} className="fz-goal-title-copy">
+                            <h2 className="fz-section-title">{goal.name}</h2>
+                            <p className="fz-muted-small">
+                              {goal.deadline ? formatMonthYear(goal.deadline) : 'Tanpa tenggat'}
+                            </p>
+                          </Stack>
+                        </Row>
+                        <span className="fz-status" data-tone={statusTone(metrics.status)}>
+                          <Icon name={statusIcon(metrics.status)} size={12} /> {statusLabel(metrics.status)}
+                        </span>
+                      </Row>
+
+                      <Row className="fz-goal-progress-row" align="baseline" justify="space-between" gap={2}>
+                        <Row className="fz-goal-amount" align="baseline" gap={2}>
+                          <strong>{formatMoney(goal.collected)}</strong>
+                          <small>dari {formatMoney(goal.target)}</small>
+                        </Row>
+                        <span className="fz-goal-percent-tag">{metrics.progress}%</span>
+                      </Row>
+
+                      <Progress value={metrics.progress} label={`${goal.name} ${metrics.progress}%`} />
+
+                      <Grid className="fz-goal-meta-grid" gap={3}>
+                        <Stack gap={1}>
+                          <small className="fz-muted-small">Sisa</small>
+                          <strong className="fz-goal-meta-value">{formatMoney(metrics.remaining)}</strong>
+                        </Stack>
+                        <Stack gap={1}>
+                          <small className="fz-muted-small">
+                            {goal.deadline && metrics.suggestedMonthly > 0 ? 'Saran / bulan' : 'Proyeksi'}
+                          </small>
+                          <strong className="fz-goal-meta-value">
+                            {goal.deadline && metrics.suggestedMonthly > 0
+                              ? formatMoney(metrics.suggestedMonthly)
+                              : metrics.projectedDate
+                                ? formatMonthYear(metrics.projectedDate)
+                                : 'Fleksibel'}
+                          </strong>
+                        </Stack>
+                      </Grid>
+                    </button>
+
+                    <Row className="fz-goal-actions" gap={2}>
+                      <button
+                        type="button"
+                        className="fz-goal-action-primary"
+                        onClick={() => openTransfer(goal.id, 'deposit')}
+                      >
+                        <Icon name="plus" size={16} /> Setor
+                      </button>
+                      <button
+                        type="button"
+                        className="fz-goal-action-secondary"
+                        onClick={() => setDetailGoalId(goal.id)}
+                      >
+                        Rincian
+                      </button>
                     </Row>
-                    <Row className="fz-goal-amount" align="baseline" gap={2}>
-                      <strong>{formatMoney(goal.collected)}</strong>
-                      <small>dari {formatMoney(goal.target)}</small>
-                    </Row>
-                    <Progress value={metrics.progress} label={`${goal.name} ${metrics.progress}%`} />
-                    {goal.deadline && metrics.suggestedMonthly > 0 && (
-                      <p className="fz-muted-small">Disarankan {formatMoney(metrics.suggestedMonthly)}/bulan</p>
-                    )}
-                  </button>
+                  </article>
                 ))}
               </Grid>
             )}

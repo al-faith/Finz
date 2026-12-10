@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { shiftDate } from '../src/design/dates.ts';
 import {
+  calculateSavingsGoal,
   deriveMonthlyHabit,
   suggestedMonthly,
   summarizeSavings,
@@ -167,4 +168,15 @@ test('summarizeSavings menjumlah saran bulanan seluruh target', () => {
     { id: 'b', name: 'B', target: 1_000_000, collected: 1_000_000, deadline: '2027-12-07', monthlyHabit: 500_000 },
   ];
   assert.equal(summarizeSavings(goals, TODAY).suggestedTotal, 1_000_000);
+});
+
+test('calculateSavingsGoal target tanpa tenggat tidak pernah dicap terlambat', () => {
+  const metrics = calculateSavingsGoal(
+    { id: 'flex', name: 'Tabungan bebas', target: 10_000_000, collected: 1_000_000, deadline: '', monthlyHabit: 500_000 },
+    TODAY,
+  );
+  assert.equal(metrics.lateMonths, 0);
+  assert.equal(metrics.status, 'Di jalur');
+  assert.equal(metrics.suggestedMonthly, 0);
+  assert.equal(metrics.projectedMonths, 18);
 });

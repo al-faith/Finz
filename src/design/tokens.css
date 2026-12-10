@@ -77,7 +77,7 @@
   --dp-layout-progress-bottom-gap: var(--dp-space-2);
   --dp-layout-list-row-gap: var(--dp-space-3);
   --dp-layout-list-row-height: 3.5rem;
-  --dp-layout-page-bottom: calc(6rem + env(safe-area-inset-bottom));
+  --dp-layout-page-bottom: calc(6.5rem + env(safe-area-inset-bottom));
 
   --dp-radius-hairline: 3px;
   --dp-radius-2xs: 4px;
@@ -125,9 +125,12 @@
   --dp-color-soga-soft: #5A3A2A;
   --dp-color-on-soga: #FFFCF6;
   --dp-color-on-soga-muted: #E0D2C0;
+  --dp-color-on-soga-line: rgb(255 252 246 / 18%);
+  --dp-color-on-soga-track: rgb(255 252 246 / 20%);
   --dp-color-kunyit: #D99A1E;
   --dp-color-kunyit-soft: #F3DFB5;
   --dp-color-on-kunyit: #211A16;
+  --dp-color-on-kunyit-soft: var(--dp-color-ink);
   --dp-color-indigo: #2C4A7A;
   --dp-color-indigo-soft: #DDE6F2;
   --dp-color-on-indigo: #FFFCF6;
@@ -184,9 +187,12 @@
   --dp-color-soga-soft: #4B2E20;
   --dp-color-on-soga: #F5EFE4;
   --dp-color-on-soga-muted: #E0D2C0;
+  --dp-color-on-soga-line: rgb(245 239 228 / 18%);
+  --dp-color-on-soga-track: rgb(245 239 228 / 22%);
   --dp-color-kunyit: #E0A52B;
   --dp-color-kunyit-soft: #4A3617;
   --dp-color-on-kunyit: #16110E;
+  --dp-color-on-kunyit-soft: var(--dp-color-ink);
   --dp-color-indigo: #93B4E3;
   --dp-color-indigo-soft: #1E2C42;
   --dp-color-on-indigo: #16110E;

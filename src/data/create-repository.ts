@@ -75,6 +75,14 @@ export async function createFinanceRepository(
     connectFirestoreEmulator(database, firebaseEmulatorHost(env), 8080);
   }
 
-  const { CloudRepository } = await import('./cloud-repository.ts');
-  return new CloudRepository({ db: database, uid: session.user.uid });
+  const [{ CloudRepository }, { accountInfoFromUser }] = await Promise.all([
+    import('./cloud-repository.ts'),
+    import('../auth/google-auth.ts'),
+  ]);
+  return new CloudRepository({
+    db: database,
+    uid: session.user.uid,
+    auth,
+    account: accountInfoFromUser(session.user),
+  });
 }

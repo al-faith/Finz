@@ -1,16 +1,19 @@
 import { useState } from 'react';
 
+import { isSenConfigured } from '../ai/worker-client';
 import type { AppRoute } from '../app/router';
-import type { MotionPreference } from '../app/motion-preference';
 import type { ThemePreference } from '../app/theme-preference';
 import { Icon } from '../components/Icon';
-import { Row, Stack } from '../components/layout';
+import { Grid, Row, Stack } from '../components/layout';
+import { PageHeader } from '../components/PageHeader';
 import { Sheet } from '../components/Sheet';
 import { Avatar } from '../components/ui';
 import type {
+  AccountInfo,
   ExportData,
   FinanceRepositoryMode,
   FinanceSnapshot,
+  GoogleLinkResult,
   RecomputeResult,
   WipeOptions,
   WipeProgress,
@@ -46,11 +49,17 @@ function downloadFile(name: string, blob: Blob) {
 export function SettingsScreen({
   data,
   mode,
+  account,
   theme,
-  motion,
   onThemeChange,
-  onMotionChange,
   onSaveName,
+  onLinkGoogle,
+  onSignInGoogle,
+  onSignOut,
+  onManageWallets,
+  onManageBudgets,
+  onManageCategories,
+  onClearChatLogs,
   onRecompute,
   onExport,
   onWipe,
@@ -59,11 +68,17 @@ export function SettingsScreen({
 }: {
   data: FinanceSnapshot;
   mode: FinanceRepositoryMode;
+  account?: AccountInfo;
   theme: ThemePreference;
-  motion: MotionPreference;
   onThemeChange: (theme: ThemePreference) => void;
-  onMotionChange: (motion: MotionPreference) => void;
   onSaveName: (name: string) => void;
+  onLinkGoogle?: () => Promise<GoogleLinkResult>;
+  onSignInGoogle?: (usePendingCredential?: boolean) => Promise<void>;
+  onSignOut?: () => Promise<void>;
+  onManageWallets: () => void;
+  onManageBudgets: () => void;
+  onManageCategories: () => void;
+  onClearChatLogs?: () => Promise<void>;
   onRecompute?: () => Promise<RecomputeResult>;
   onExport?: () => Promise<ExportData>;
   onWipe?: (options?: WipeOptions) => Promise<WipeResult>;
@@ -74,6 +89,63 @@ export function SettingsScreen({
   const [recomputeOpen, setRecomputeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [wipeOpen, setWipeOpen] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [switchPrompt, setSwitchPrompt] = useState<{ usePending: boolean; reason: string } | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const isGoogleLinked = Boolean(account && !account.isAnonymous);
+  const hasGuestData = data.wallets.length > 0 || data.transactions.length > 0 || data.savingsGoals.length > 0;
+
+  async function handleLinkGoogle() {
+    if (mode === 'demo' || !onLinkGoogle) {
+      onNotify('Mode demo: masuk dengan Google tersedia saat terhubung ke Firebase.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const outcome = await onLinkGoogle();
+      if (outcome.kind === 'linked') {
+        onNotify('Akun Google berhasil ditautkan.');
+        window.setTimeout(() => window.location.reload(), 650);
+      } else {
+        setSwitchPrompt({ usePending: true, reason: outcome.message });
+      }
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : 'Masuk dengan Google belum berhasil.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleConfirmGoogleSignIn(usePending: boolean) {
+    if (mode === 'demo' || !onSignInGoogle) {
+      onNotify('Mode demo: masuk dengan Google tersedia saat terhubung ke Firebase.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await onSignInGoogle(usePending);
+      setSwitchPrompt(null);
+      onNotify('Berhasil masuk dengan Google.');
+      window.setTimeout(() => window.location.reload(), 500);
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : 'Masuk dengan Google belum berhasil.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleConfirmSignOut() {
+    if (!onSignOut) return;
+    setAuthBusy(true);
+    try {
+      await onSignOut();
+      setSignOutOpen(false);
+      window.location.reload();
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : 'Keluar akun belum berhasil.');
+      setAuthBusy(false);
+    }
+  }
 
   function openExport() {
     if (mode === 'demo') {
@@ -93,127 +165,226 @@ export function SettingsScreen({
 
   return (
     <Stack className="fz-screen fz-settings-screen">
-      <Row className="fz-settings-head" gap={3}>
-        <button className="fz-icon-button" type="button" aria-label="Kembali" onClick={() => onNavigate('home')}>
-          <Icon name="back" size={20} />
-        </button>
-        <Stack gap={1}>
-          <p className="fz-eyebrow">Akun</p>
-          <h1 className="fz-display">Pengaturan</h1>
-        </Stack>
-      </Row>
+      <PageHeader
+        eyebrow="Akun"
+        title="Pengaturan"
+        description="Kelola profil, tampilan, dan datamu."
+        onBack={() => onNavigate('home')}
+        onOpenSettings={() => onNavigate('settings')}
+        settingsActive
+      />
 
-      <Stack as="section" className="fz-card fz-settings-section" gap={3}>
-        <p className="fz-eyebrow">Profil</p>
-        <button className="fz-profile-card fz-profile-button" type="button" onClick={() => setProfileOpen(true)}>
-          <Avatar>{getInitials(data.profile.displayName)}</Avatar>
-          <Stack className="fz-settings-row-copy" gap={1}>
-            <strong>{data.profile.displayName}</strong>
-            <span className="fz-muted-small">Akun tamu</span>
+      <Grid className="fz-settings-grid">
+        <Stack className="fz-settings-main" gap={4}>
+          <Stack as="section" className="fz-card fz-settings-section" gap={3}>
+            <Row justify="space-between" align="center" gap={2}>
+              <p className="fz-eyebrow">Profil</p>
+              {isGoogleLinked && (
+                <span className="fz-account-badge">Terhubung dengan Google</span>
+              )}
+            </Row>
+            <button className="fz-profile-card fz-profile-button" type="button" onClick={() => setProfileOpen(true)}>
+              <Avatar>{getInitials(data.profile.displayName)}</Avatar>
+              <Stack className="fz-settings-row-copy" gap={1}>
+                <strong>{data.profile.displayName}</strong>
+                <span className="fz-muted-small">
+                  {isGoogleLinked ? (account?.email ?? 'Akun Google') : 'Akun tamu'}
+                </span>
+              </Stack>
+              <Icon name="chevron-right" size={18} />
+            </button>
+            {isGoogleLinked ? (
+              <>
+                <p className="fz-settings-copy">
+                  Datamu tersimpan di akun Google ini dan bisa dibuka dari perangkat lain.
+                </p>
+                <button
+                  className="fz-secondary-button fz-account-button"
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => setSignOutOpen(true)}
+                >
+                  <Icon name="logout" size={17} />
+                  Keluar dari akun
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="fz-settings-copy">
+                  Akun tamu terikat ke browser ini. Tautkan Google supaya data aman di perangkat lain, atau{' '}
+                  <button className="fz-inline-link" type="button" onClick={openExport}>
+                    ekspor datamu
+                  </button>{' '}
+                  secara berkala.
+                </p>
+                <Stack className="fz-account-actions" gap={2}>
+                  <button
+                    className="fz-primary-button fz-account-button"
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleLinkGoogle()}
+                  >
+                    <Icon name="google" size={18} />
+                    {authBusy ? 'Menghubungkan...' : 'Tautkan akun Google'}
+                  </button>
+                  <p className="fz-settings-copy fz-account-switch-copy">
+                    Sudah pernah masuk sebelumnya?{' '}
+                    <button
+                      className="fz-inline-link"
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => {
+                        if (mode === 'demo' || !onSignInGoogle) {
+                          onNotify('Mode demo: masuk dengan Google tersedia saat terhubung ke Firebase.');
+                          return;
+                        }
+                        if (hasGuestData) {
+                          setSwitchPrompt({
+                            usePending: false,
+                            reason: 'Masuk ke akun Google yang sudah ada',
+                          });
+                        } else {
+                          void handleConfirmGoogleSignIn(false);
+                        }
+                      }}
+                    >
+                      Masuk dengan Google
+                    </button>
+                  </p>
+                </Stack>
+              </>
+            )}
           </Stack>
-          <Icon name="chevron-right" size={18} />
-        </button>
-        <p className="fz-settings-copy">
-          Akun tamu terikat ke browser ini. Kalau data situs dihapus, akun ini hilang.{' '}
-          <button className="fz-inline-link" type="button" onClick={openExport}>
-            Ekspor datamu
-          </button>{' '}
-          secara berkala.
-        </p>
-      </Stack>
 
-      <Stack as="section" className="fz-card fz-settings-section" gap={3}>
-        <Stack gap={1}>
-          <p className="fz-eyebrow">Tampilan</p>
-          <h2 className="fz-section-title">Tema aplikasi</h2>
-        </Stack>
-        <Row className="fz-segmented fz-theme-segmented" gap={1} role="group" aria-label="Tema aplikasi">
-          <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>Terang</button>
-          <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>Gelap</button>
-          <button type="button" aria-pressed={theme === 'system'} onClick={() => onThemeChange('system')}>Ikuti perangkat</button>
-        </Row>
+          <Stack as="section" className="fz-card fz-settings-section" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Keuangan</p>
+              <h2 className="fz-section-title">Dompet, anggaran, dan kategori</h2>
+            </Stack>
+            <Stack className="fz-settings-rows">
+              <button className="fz-settings-row" type="button" onClick={onManageWallets}>
+                <span className="fz-settings-row-icon"><Icon name="wallet" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Kelola dompet</strong>
+                  <small>Tambah, ubah nama, atau hapus dompet ({data.wallets.length} aktif).</small>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+              <button className="fz-settings-row" type="button" onClick={onManageBudgets}>
+                <span className="fz-settings-row-icon"><Icon name="target" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Anggaran bulanan</strong>
+                  <small>Atur batas belanja per kategori ({data.budgets.length} aktif).</small>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+              <button className="fz-settings-row" type="button" onClick={onManageCategories}>
+                <span className="fz-settings-row-icon"><Icon name="list" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Kategori transaksi</strong>
+                  <small>Tambah atau hapus kategori kustom ({data.categories.length} aktif).</small>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+            </Stack>
+          </Stack>
 
-        <Stack gap={1}>
-          <h2 className="fz-section-title">Animasi</h2>
-          <Row className="fz-segmented fz-motion-segmented" gap={1} role="group" aria-label="Animasi">
-            <button type="button" aria-pressed={motion === 'system'} onClick={() => onMotionChange('system')}>
-              Ikuti perangkat
-            </button>
-            <button type="button" aria-pressed={motion === 'on'} onClick={() => onMotionChange('on')}>
-              Nyala
-            </button>
-            <button type="button" aria-pressed={motion === 'reduce'} onClick={() => onMotionChange('reduce')}>
-              Kurangi
-            </button>
-          </Row>
-          {motion === 'system' && (
-            <p className="fz-settings-copy">Ikuti perangkat mengikuti pengaturan animasi sistemmu.</p>
-          )}
+          <Stack as="section" className="fz-card fz-settings-section" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Data</p>
+              <h2 className="fz-section-title">Pemeliharaan dan cadangan</h2>
+            </Stack>
+            <Stack className="fz-settings-rows">
+              <button
+                className="fz-settings-row"
+                type="button"
+                onClick={() => {
+                  if (mode === 'demo') {
+                    dataNotice(onNotify);
+                    return;
+                  }
+                  if (onRecompute) setRecomputeOpen(true);
+                }}
+              >
+                <span className="fz-settings-row-icon"><Icon name="chart" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Hitung ulang saldo</strong>
+                  <small>Periksa saldo dari semua transaksi.</small>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+              <button className="fz-settings-row" type="button" onClick={openExport}>
+                <span className="fz-settings-row-icon"><Icon name="download" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Ekspor data</strong>
+                  <small>Unduh berkas JSON dan CSV.</small>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+              <button className="fz-settings-row fz-settings-row-danger" type="button" onClick={openWipe}>
+                <span className="fz-settings-row-icon"><Icon name="trash" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Hapus semua data</strong>
+                  <small>Hapus seluruh data akun ini.</small>
+                </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
+            </Stack>
+          </Stack>
         </Stack>
-      </Stack>
 
-      <Stack as="section" className="fz-card fz-settings-section" gap={3}>
-        <Stack gap={1}>
-          <p className="fz-eyebrow">Data</p>
-          <h2 className="fz-section-title">Datamu</h2>
-        </Stack>
-        <Stack className="fz-settings-rows">
-          <button
-            className="fz-settings-row"
-            type="button"
-            onClick={() => {
-              if (mode === 'demo') {
-                dataNotice(onNotify);
-                return;
-              }
-              if (onRecompute) setRecomputeOpen(true);
-            }}
-          >
-            <span className="fz-settings-row-icon"><Icon name="chart" size={18} /></span>
-            <span className="fz-settings-row-copy">
-              <strong>Hitung ulang saldo</strong>
-              <small>Periksa saldo dari semua transaksi.</small>
-            </span>
-            <Icon name="chevron-right" size={18} />
-          </button>
-          <button className="fz-settings-row" type="button" onClick={openExport}>
-            <span className="fz-settings-row-icon"><Icon name="download" size={18} /></span>
-            <span className="fz-settings-row-copy">
-              <strong>Ekspor data</strong>
-              <small>Unduh berkas JSON dan CSV.</small>
-            </span>
-            <Icon name="chevron-right" size={18} />
-          </button>
-          <button className="fz-settings-row fz-settings-row-danger" type="button" onClick={openWipe}>
-            <span className="fz-settings-row-icon"><Icon name="trash" size={18} /></span>
-            <span className="fz-settings-row-copy">
-              <strong>Hapus semua data</strong>
-              <small>Hapus seluruh data akun ini.</small>
-            </span>
-            <Icon name="chevron-right" size={18} />
-          </button>
-        </Stack>
-      </Stack>
+        <Stack as="aside" className="fz-settings-side" gap={4}>
+          <Stack as="section" className="fz-card fz-settings-section" gap={3}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Tampilan</p>
+              <h2 className="fz-section-title">Tema aplikasi</h2>
+            </Stack>
+            <Row className="fz-segmented fz-theme-segmented" gap={1} role="group" aria-label="Tema aplikasi">
+              <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>Terang</button>
+              <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>Gelap</button>
+              <button type="button" aria-pressed={theme === 'system'} onClick={() => onThemeChange('system')}>Ikuti perangkat</button>
+            </Row>
+          </Stack>
 
-      <Stack as="section" className="fz-card fz-settings-section" gap={2}>
-        <Stack gap={1}>
-          <p className="fz-eyebrow">Sen</p>
-          <h2 className="fz-section-title">Sen belum aktif</h2>
-        </Stack>
-        <p className="fz-settings-copy">
-          Foto dan percakapan akan dikirim ke Google (paket gratis dapat dipakai untuk perbaikan produk) saat Sen aktif.
-        </p>
-      </Stack>
+          <Stack as="section" className="fz-card fz-settings-section" gap={2}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Sen</p>
+              <h2 className="fz-section-title">
+                {mode === 'cloud' && isSenConfigured() ? 'Sen siap digunakan' : 'Sen belum aktif'}
+              </h2>
+            </Stack>
+            <p className="fz-settings-copy">
+              Foto dan percakapan akan dikirim ke Google (paket gratis dapat dipakai untuk perbaikan produk) saat Sen aktif.
+            </p>
+            {mode === 'cloud' && onClearChatLogs && (
+              <button
+                className="fz-secondary-button"
+                type="button"
+                onClick={() => {
+                  void onClearChatLogs().then(
+                    () => onNotify('Riwayat chat Sen dihapus.'),
+                    () => onNotify('Riwayat chat belum bisa dihapus.'),
+                  );
+                }}
+              >
+                <Icon name="trash" size={16} /> Hapus riwayat chat Sen
+              </button>
+            )}
+          </Stack>
 
-      <Stack as="section" className="fz-card fz-settings-section" gap={2}>
-        <Stack gap={1}>
-          <p className="fz-eyebrow">Tentang</p>
-          <h2 className="fz-section-title">Finz versi {APP_VERSION}</h2>
+          <Stack as="section" className="fz-card fz-settings-section" gap={2}>
+            <Stack gap={1}>
+              <p className="fz-eyebrow">Tentang</p>
+              <h2 className="fz-section-title">Finz versi {APP_VERSION}</h2>
+            </Stack>
+            <p className="fz-settings-copy">
+              {isSenConfigured()
+                ? 'Data tersimpan di akun Firebase milikmu. Sen hanya mengirim pesan atau foto struk saat kamu memakainya.'
+                : 'Data tersimpan di akun Firebase milikmu; Sen belum aktif.'}
+            </p>
+          </Stack>
         </Stack>
-        <p className="fz-settings-copy">
-          Data tersimpan di akun Firebase milikmu; Sen belum mengirim apa pun.
-        </p>
-      </Stack>
+      </Grid>
 
       {profileOpen && (
         <ProfileSheet
@@ -249,6 +420,91 @@ export function SettingsScreen({
           onRun={onWipe}
           onNotify={onNotify}
         />
+      )}
+
+      {switchPrompt && (
+        <Sheet onClose={() => setSwitchPrompt(null)} labelledBy="fz-google-switch-title">
+          {(close) => (
+            <>
+              <div className="fz-sheet-handle" aria-hidden="true" />
+              <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+                <Stack gap={1}>
+                  <p className="fz-eyebrow">Akun Google</p>
+                  <h2 className="fz-display" id="fz-google-switch-title">{switchPrompt.reason}</h2>
+                </Stack>
+                <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+                  <Icon name="close" size={20} />
+                </button>
+              </Row>
+              <Stack className="fz-sheet-body" gap={3}>
+                <p className="fz-settings-copy">
+                  Masuk ke akun Google tersebut akan membuka data yang tersimpan di akun Google itu. Data akun tamu di browser ini tidak digabung otomatis; ekspor dulu jika perlu.
+                </p>
+              </Stack>
+              <Stack as="footer" className="fz-sheet-footer" gap={2}>
+                <button
+                  className="fz-primary-button"
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleConfirmGoogleSignIn(switchPrompt.usePending)}
+                >
+                  <Icon name="google" size={18} />
+                  {authBusy ? 'Masuk...' : 'Lanjut masuk dengan Google'}
+                </button>
+                <button
+                  className="fz-secondary-button"
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => close()}
+                >
+                  Batal
+                </button>
+              </Stack>
+            </>
+          )}
+        </Sheet>
+      )}
+
+      {signOutOpen && (
+        <Sheet onClose={() => setSignOutOpen(false)} labelledBy="fz-signout-title">
+          {(close) => (
+            <>
+              <div className="fz-sheet-handle" aria-hidden="true" />
+              <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+                <Stack gap={1}>
+                  <p className="fz-eyebrow">Akun</p>
+                  <h2 className="fz-display" id="fz-signout-title">Keluar dari akun Google?</h2>
+                </Stack>
+                <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+                  <Icon name="close" size={20} />
+                </button>
+              </Row>
+              <Stack className="fz-sheet-body" gap={3}>
+                <p className="fz-settings-copy">
+                  Datamu tetap aman di akun Google ({account?.email ?? 'Google'}) dan bisa dibuka lagi kapan saja dengan masuk ulang.
+                </p>
+              </Stack>
+              <Stack as="footer" className="fz-sheet-footer" gap={2}>
+                <button
+                  className="fz-primary-button"
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleConfirmSignOut()}
+                >
+                  {authBusy ? 'Keluar...' : 'Ya, keluar'}
+                </button>
+                <button
+                  className="fz-secondary-button"
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => close()}
+                >
+                  Batal
+                </button>
+              </Stack>
+            </>
+          )}
+        </Sheet>
       )}
     </Stack>
   );

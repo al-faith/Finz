@@ -6,6 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 export type SheetClose = (after?: () => void) => void;
 
@@ -128,7 +129,7 @@ export function Sheet({
     }
   }
 
-  return (
+  const content = (
     <div
       className={`fz-sheet-layer${elevated ? ' fz-sheet-layer-elevated' : ''}`}
       data-state={phase}
@@ -158,4 +159,9 @@ export function Sheet({
       </section>
     </div>
   );
+
+  const portalRoot = typeof document !== 'undefined'
+    ? document.querySelector('.fz-app') ?? document.body
+    : null;
+  return portalRoot ? createPortal(content, portalRoot) : content;
 }

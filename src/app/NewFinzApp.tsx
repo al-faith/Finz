@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createFinanceRepository } from '../data/create-repository';
 import type {
   CreateTransactionInput,
@@ -11,11 +11,14 @@ import type {
   WipeResult,
 } from '../data/repository';
 import { AddWalletSheet } from '../components/AddWalletSheet';
+import { BudgetManagerSheet } from '../components/BudgetManagerSheet';
 import { CatatSheet } from '../components/CatatSheet';
+import { CategoryManagerSheet } from '../components/CategoryManagerSheet';
 import { DesktopSidebar } from '../components/DesktopSidebar';
 import { MobileTabBar } from '../components/MobileTabBar';
 import { NamePromptSheet } from '../components/NamePromptSheet';
 import { Toast, type ToastMessage } from '../components/Toast';
+import { WalletManagerSheet } from '../components/WalletManagerSheet';
 import { HomeScreen } from '../screens/HomeScreen';
 import { TransactionsScreen } from '../screens/TransactionsScreen';
 import { SenScreen } from '../screens/SenScreen';
@@ -26,38 +29,30 @@ import { useFinanceSnapshot } from './useFinanceSnapshot';
 import { getInitials } from '../design/format';
 import { slideDirection } from './route-motion';
 import {
-  loadMotionPreference,
-  resolveMotion,
-  saveMotionPreference,
-  type MotionPreference,
-} from './motion-preference';
-import {
   loadThemePreference,
   resolveTheme,
   saveThemePreference,
   type ThemePreference,
 } from './theme-preference';
 import '../design/app.css';
+import '../design/dock.css';
 
 const NAME_PROMPT_KEY = 'finz:name-prompted';
-const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 function LoadingScreen({
   message,
   theme,
-  motion,
   enter,
 }: {
   message: string;
   theme: 'light' | 'dark';
-  motion: MotionPreference;
   enter: boolean;
 }) {
   return (
     <div
       className={`fz-app fz-loading${enter ? ' fz-loading-enter' : ''}`}
       data-theme={theme}
-      data-motion={motion}
+      data-motion="system"
       role="status"
       aria-live="polite"
     >
@@ -69,11 +64,9 @@ function LoadingScreen({
 
 function WipePendingScreen({
   theme,
-  motion,
   onContinue,
 }: {
   theme: 'light' | 'dark';
-  motion: MotionPreference;
   onContinue: (options?: WipeOptions) => Promise<WipeResult>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -97,7 +90,7 @@ function WipePendingScreen({
   }
 
   return (
-    <div className="fz-app fz-wipe-pending" data-theme={theme} data-motion={motion}>
+    <div className="fz-app fz-wipe-pending" data-theme={theme} data-motion="system">
       <div className="fz-card fz-wipe-card" role="status" aria-live="polite">
         <span className="fz-brand-mark">F</span>
         {result ? (
@@ -154,18 +147,25 @@ export default function NewFinzApp() {
   const snapshot = useFinanceSnapshot(repository);
   const { route, navigate } = useAppRoute();
   const routeRef = useRef(route);
-  const direction = slideDirection(routeRef.current, route);
+  const previousRoute = routeRef.current;
+  const direction = slideDirection(previousRoute, route);
+  const fromSen = previousRoute === 'sen' && route !== 'sen';
+  const toSen = route === 'sen' && previousRoute !== 'sen';
+  const routeMotionClass = toSen
+    ? 'fz-route-to-sen'
+    : fromSen
+      ? 'fz-route-from-sen'
+      : `fz-route-${direction}`;
   const [catatOpen, setCatatOpen] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [walletManagerOpen, setWalletManagerOpen] = useState(false);
+  const [budgetManagerOpen, setBudgetManagerOpen] = useState(false);
+  const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [namePromptOpen, setNamePromptOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => loadThemePreference());
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
-  );
-  const [motion, setMotion] = useState<MotionPreference>(() => loadMotionPreference());
-  const [systemReducesMotion, setSystemReducesMotion] = useState(
-    () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
   );
   const theme = resolveTheme(themePreference, systemDark);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -180,13 +180,6 @@ export default function NewFinzApp() {
     const timer = window.setTimeout(() => setLoadingVisible(true), 200);
     return () => window.clearTimeout(timer);
   }, [loading]);
-
-  useEffect(() => {
-    const query = window.matchMedia(REDUCED_MOTION_QUERY);
-    const update = () => setSystemReducesMotion(query.matches);
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-color-scheme: dark)');
@@ -257,10 +250,10 @@ export default function NewFinzApp() {
     };
   }, [route]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     routeRef.current = route;
     const shell = document.querySelector<HTMLElement>('.fz-shell');
-    if (shell) shell.scrollTo({ top: 0, behavior: 'auto' });
+    if (shell) shell.scrollTop = 0;
   }, [route]);
 
   const loadMonth = useCallback(
@@ -274,11 +267,6 @@ export default function NewFinzApp() {
       ?? Promise.resolve({ items: [], truncated: false }),
     [repository],
   );
-
-  function changeMotion(next: MotionPreference) {
-    setMotion(next);
-    saveMotionPreference(next);
-  }
 
   function changeTheme(next: ThemePreference) {
     setThemePreference(next);
@@ -328,9 +316,52 @@ export default function NewFinzApp() {
       notify('Mode demo: dompet belum tersimpan.');
       return;
     }
-    void actions.createWallet(input).catch(() => {
-      notify('Dompet belum bisa disimpan. Coba lagi.');
-    });
+    void actions.createWallet(input).then(
+      () => notify('Dompet ditambahkan.'),
+      () => notify('Dompet belum bisa disimpan. Coba lagi.'),
+    );
+  }
+
+  async function renameWallet(id: string, name: string) {
+    const actions = repository?.actions;
+    if (!actions?.updateWallet) return;
+    await actions.updateWallet(id, name);
+    notify('Nama dompet diperbarui.');
+  }
+
+  async function removeWallet(id: string) {
+    const actions = repository?.actions;
+    if (!actions?.deleteWallet) return;
+    await actions.deleteWallet(id);
+    notify('Dompet dihapus.');
+  }
+
+  async function saveBudget(categoryId: string, monthlyLimit: number) {
+    const actions = repository?.actions;
+    if (!actions?.upsertBudget) return;
+    await actions.upsertBudget({ categoryId, monthlyLimit });
+    notify('Anggaran disimpan.');
+  }
+
+  async function removeBudget(id: string) {
+    const actions = repository?.actions;
+    if (!actions?.deleteBudget) return;
+    await actions.deleteBudget(id);
+    notify('Anggaran dihapus.');
+  }
+
+  async function addCategory(input: { name: string; type: 'income' | 'expense' }) {
+    const actions = repository?.actions;
+    if (!actions?.createCategory) return;
+    await actions.createCategory(input);
+    notify('Kategori ditambahkan.');
+  }
+
+  async function removeCategory(id: string) {
+    const actions = repository?.actions;
+    if (!actions?.deleteCategory) return;
+    await actions.deleteCategory(id);
+    notify('Kategori dihapus.');
   }
 
   function saveTransaction(input: CreateTransactionInput) {
@@ -378,40 +409,39 @@ export default function NewFinzApp() {
   }
 
   if (repositoryError) {
-    return <LoadingScreen message={repositoryError} theme={theme} motion={motion} enter={false} />;
+    return <LoadingScreen message={repositoryError} theme={theme} enter={false} />;
   }
 
   if (snapshot.status === 'loading') {
-    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} data-motion={motion} aria-busy="true" />;
-    return <LoadingScreen message="Memuat data..." theme={theme} motion={motion} enter />;
+    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} data-motion="system" aria-busy="true" />;
+    return <LoadingScreen message="Memuat data..." theme={theme} enter />;
   }
 
   if (snapshot.status === 'error') {
-    return <LoadingScreen message={snapshot.message} theme={theme} motion={motion} enter={false} />;
+    return <LoadingScreen message={snapshot.message} theme={theme} enter={false} />;
   }
 
   if (snapshot.status === 'wipe-pending') {
-    return <WipePendingScreen theme={theme} motion={motion} onContinue={wipeAllData} />;
+    return <WipePendingScreen theme={theme} onContinue={wipeAllData} />;
   }
 
   const data = snapshot.data;
   const mode = repository?.mode ?? 'demo';
   const initials = getInitials(data.profile.displayName);
-  const motionMode = resolveMotion(motion, systemReducesMotion);
   const openSettings = () => navigate('settings');
 
   return (
     <div
       className={`fz-app${route === 'sen' ? ' fz-app-sen' : ''}${keyboardOpen ? ' fz-keyboard-open' : ''}`}
       data-theme={theme}
-      data-motion={motion}
-      data-motion-mode={motionMode}
+      data-motion="system"
     >
       <DesktopSidebar
         active={route}
         displayName={data.profile.displayName}
         initials={initials}
         mode={mode}
+        account={repository?.account}
         onNavigate={navigate}
         onCatat={() => setCatatOpen(true)}
         onOpenSettings={openSettings}
@@ -419,14 +449,16 @@ export default function NewFinzApp() {
 
       <div className="fz-shell">
         <main className="fz-main">
-          <div key={route} className={`fz-route fz-route-${direction}`}>
+          <div key={route} className={`fz-route ${routeMotionClass}`}>
             {route === 'home' && (
               <HomeScreen
                 data={data}
+                monthTruncated={snapshot.monthTruncated}
                 onNavigate={navigate}
                 onCatat={() => setCatatOpen(true)}
                 onSettings={openSettings}
                 onAddWallet={() => setWalletOpen(true)}
+                onManageWallets={() => setWalletManagerOpen(true)}
               />
             )}
             {route === 'transactions' && (
@@ -442,10 +474,12 @@ export default function NewFinzApp() {
             {route === 'sen' && (
               <SenScreen
                 data={data}
+                repository={repository}
                 keyboardOpen={keyboardOpen}
                 onNavigate={navigate}
                 onCatat={() => setCatatOpen(true)}
                 onSettings={openSettings}
+                onNotify={notify}
               />
             )}
             {route === 'savings' && (
@@ -461,11 +495,17 @@ export default function NewFinzApp() {
               <SettingsScreen
                 data={data}
                 mode={mode}
+                account={repository?.account}
                 theme={themePreference}
-                motion={motion}
                 onThemeChange={changeTheme}
-                onMotionChange={changeMotion}
                 onSaveName={saveDisplayName}
+                onLinkGoogle={repository?.actions?.linkGoogleAccount}
+                onSignInGoogle={repository?.actions?.signInWithGoogle}
+                onSignOut={repository?.actions?.signOutAccount}
+                onManageWallets={() => setWalletManagerOpen(true)}
+                onManageBudgets={() => setBudgetManagerOpen(true)}
+                onManageCategories={() => setCategoryManagerOpen(true)}
+                onClearChatLogs={repository?.actions?.clearChatLogs}
                 onRecompute={repository?.actions ? recomputeBalances : undefined}
                 onExport={repository?.actions ? exportData : undefined}
                 onWipe={repository?.actions ? wipeAllData : undefined}
@@ -475,16 +515,17 @@ export default function NewFinzApp() {
             )}
           </div>
         </main>
-
-        {route !== 'sen' && (
-          <MobileTabBar
-            screen={route}
-            active={route}
-            onNavigate={navigate}
-            onCatat={() => setCatatOpen(true)}
-          />
-        )}
       </div>
+
+      {route !== 'sen' && (
+        <MobileTabBar
+          screen={route}
+          active={route}
+          fromSen={fromSen}
+          onNavigate={navigate}
+          onCatat={() => setCatatOpen(true)}
+        />
+      )}
 
       {snapshot.pendingWrites && (
         <div className="fz-pending-indicator" role="status">Menunggu koneksi</div>
@@ -511,6 +552,38 @@ export default function NewFinzApp() {
           }}
           onAddWallet={() => setWalletOpen(true)}
           onSave={repository?.actions ? saveTransaction : undefined}
+        />
+      )}
+
+      {walletManagerOpen && (
+        <WalletManagerSheet
+          wallets={data.wallets}
+          readOnly={!repository?.actions}
+          onClose={() => setWalletManagerOpen(false)}
+          onAddWallet={() => setWalletOpen(true)}
+          onRenameWallet={repository?.actions ? renameWallet : undefined}
+          onDeleteWallet={repository?.actions ? removeWallet : undefined}
+        />
+      )}
+
+      {budgetManagerOpen && (
+        <BudgetManagerSheet
+          budgets={data.budgets}
+          categories={data.categories}
+          readOnly={!repository?.actions}
+          onClose={() => setBudgetManagerOpen(false)}
+          onSaveBudget={repository?.actions ? saveBudget : undefined}
+          onDeleteBudget={repository?.actions ? removeBudget : undefined}
+        />
+      )}
+
+      {categoryManagerOpen && (
+        <CategoryManagerSheet
+          categories={data.categories}
+          readOnly={!repository?.actions}
+          onClose={() => setCategoryManagerOpen(false)}
+          onCreateCategory={repository?.actions ? addCategory : undefined}
+          onDeleteCategory={repository?.actions ? removeCategory : undefined}
         />
       )}
 

@@ -1,253 +1,104 @@
-﻿import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-
-import { Icon, type IconName } from './Icon';
-import type { AppRoute } from '../app/router';
-import { clampNavDx, navIndex } from '../app/nav-motion';
+﻿import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  NAV_AUTO_COLLAPSE_MS,
-  nextNavState,
-  type NavState,
-} from '../app/nav-state';
-
-const ITEMS: Array<{ route: AppRoute; label: string; icon: IconName }> = [
-  { route: 'home', label: 'Beranda', icon: 'home' },
-  { route: 'transactions', label: 'Transaksi', icon: 'receipt' },
-  { route: 'sen', label: 'Sen', icon: 'chat' },
-  { route: 'savings', label: 'Tabungan', icon: 'target' },
-];
+  createScrollTrack,
+  trackScroll,
+  type DockMode,
+  type ScrollTrack,
+} from '../app/dock-state';
+import type { AppRoute } from '../app/router';
+import { Icon } from './Icon';
+import { activeDockIcon, NavTabs } from './NavTabs';
 
 export function MobileTabBar({
   screen,
   active,
-  keyboardOpen = false,
-  variant = 'overlay',
+  fromSen = false,
   onNavigate,
   onCatat,
-  children,
 }: {
   screen: AppRoute;
   active: AppRoute;
-  keyboardOpen?: boolean;
-  variant?: 'overlay' | 'sen';
+  fromSen?: boolean;
   onNavigate: (route: AppRoute) => void;
   onCatat: () => void;
-  children?: ReactNode;
 }) {
-  const [state, setState] = useState<NavState>(screen === 'sen' ? 'collapsed' : 'expanded');
-  const [interaction, setInteraction] = useState(0);
-  const stateRef = useRef(state);
-  const previousState = useRef(state);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const triggerLayerRef = useRef<HTMLDivElement>(null);
-  const capsuleLayerRef = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<DockMode>('expanded');
+  const trackRef = useRef<ScrollTrack>(createScrollTrack(0));
+  const orbRef = useRef<HTMLButtonElement>(null);
+  const rollRef = useRef<HTMLDivElement>(null);
 
-  stateRef.current = state;
-  const expanded = state === 'expanded';
-  const activeIndex = navIndex(active);
-  const pillVisible = activeIndex !== null;
+  const open = mode === 'expanded';
 
-  function measureDx() {
-    const layer = capsuleLayerRef.current;
-    const capsule = layer?.querySelector<HTMLElement>('.fz-nav-capsule');
-    const trigger = triggerRef.current;
-    if (!layer || !capsule || !trigger) return;
-    const dx = clampNavDx(trigger.getBoundingClientRect().left - capsule.getBoundingClientRect().left);
-    layer.style.setProperty('--nav-dx', `${dx}px`);
-  }
-
-  function changeState(next: NavState) {
-    if (next === stateRef.current) return;
-    if (next === 'collapsed') measureDx();
-    stateRef.current = next;
-    setState(next);
-  }
-
-  useEffect(() => {
-    setState(screen === 'sen' ? 'collapsed' : 'expanded');
+  useLayoutEffect(() => {
+    trackRef.current = createScrollTrack(0);
+    setMode('expanded');
   }, [screen]);
 
   useEffect(() => {
-    if (screen === 'sen' && keyboardOpen) {
-      changeState(nextNavState(stateRef.current, { screen, keyboardOpen: true }));
-    }
-  }, [keyboardOpen, screen]);
-
-  useEffect(() => {
-    triggerLayerRef.current?.toggleAttribute('inert', expanded);
-    capsuleLayerRef.current?.toggleAttribute('inert', !expanded);
-  }, [expanded]);
-
-  useEffect(() => {
-    const previous = previousState.current;
-    previousState.current = state;
-    if (previous === state) return;
-    if (state === 'expanded') {
-      window.requestAnimationFrame(() => capsuleLayerRef.current?.querySelector<HTMLButtonElement>('.fz-tab-item')?.focus());
-      return;
-    }
-    if (capsuleLayerRef.current?.contains(document.activeElement)) {
-      window.requestAnimationFrame(() => triggerRef.current?.focus());
-    }
-  }, [state]);
-
-  useEffect(() => {
-    if (screen !== 'sen' || state !== 'expanded') return;
-    const timer = window.setTimeout(() => {
-      const next = nextNavState(stateRef.current, { screen, elapsed: NAV_AUTO_COLLAPSE_MS });
-      changeState(next);
-    }, NAV_AUTO_COLLAPSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [screen, state, interaction]);
-
-  useEffect(() => {
-    if (screen === 'sen') return;
     const scroller = document.querySelector<HTMLElement>('.fz-shell');
     if (!scroller) return;
 
-    let lastTop = scroller.scrollTop;
     let frame = 0;
-    const onScroll = () => {
+    const handleScroll = () => {
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        const top = scroller.scrollTop;
-        const delta = top - lastTop;
-        lastTop = top;
-        changeState(nextNavState(stateRef.current, {
-          screen,
-          scrollDelta: delta,
-          atTop: top <= 0,
-        }));
+        const next = trackScroll(trackRef.current, scroller.scrollTop);
+        trackRef.current = next;
+        setMode(next.mode);
       });
     };
 
-    scroller.addEventListener('scroll', onScroll, { passive: true });
+    scroller.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
-      scroller.removeEventListener('scroll', onScroll);
+      scroller.removeEventListener('scroll', handleScroll);
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [screen]);
 
-  const expand = () => {
-    changeState(nextNavState(stateRef.current, { screen, tapped: true }));
-  };
+  useEffect(() => {
+    orbRef.current?.toggleAttribute('inert', open);
+    rollRef.current?.toggleAttribute('inert', !open);
+  }, [open]);
 
-  const collapse = () => changeState('collapsed');
-
-  const select = (route: AppRoute) => {
-    if (screen === 'sen') {
-      changeState(nextNavState(stateRef.current, { screen, tabSelected: true }));
-    }
-    onNavigate(route);
-  };
-
-  const openCatat = () => {
-    if (screen === 'sen') {
-      changeState(nextNavState(stateRef.current, { screen, tabSelected: true }));
-    }
-    onCatat();
-  };
-
-  const noteInteraction = () => setInteraction((count) => count + 1);
-
-  const activeItem = ITEMS.find((item) => item.route === active)
-    ?? (active === 'settings' ? { route: 'settings' as const, label: 'Pengaturan', icon: 'settings' as const } : ITEMS[0]);
-
-  const trigger = (
-    <button
-      ref={triggerRef}
-      className="fz-nav-trigger"
-      type="button"
-      aria-label="Buka navigasi"
-      aria-expanded={expanded}
-      onClick={expand}
-    >
-      <span className="fz-nav-trigger-icon">
-        <Icon name={activeItem.icon} size={22} active />
-      </span>
-    </button>
-  );
-
-  const capsule = (
-    <nav
-      className="fz-nav-capsule"
-      aria-label="Navigasi utama"
-      style={{ '--nav-index': activeIndex ?? 0 } as CSSProperties}
-      onPointerDown={noteInteraction}
-      onKeyDown={noteInteraction}
-      onFocusCapture={noteInteraction}
-    >
-      {pillVisible && <span className="fz-nav-pill" aria-hidden="true"><span className="fz-nav-pill-inner" /></span>}
-      {ITEMS.slice(0, 2).map((item) => (
-        <NavTab
-          key={item.route}
-          item={item}
-          active={active}
-          onSelect={select}
-        />
-      ))}
-      <button className="fz-tab-add fz-nav-catat" type="button" aria-label="Catat transaksi" onClick={openCatat}>
-        <span className="fz-tab-add-icon"><Icon name="plus" size={22} /></span>
-      </button>
-      {ITEMS.slice(2).map((item) => (
-        <NavTab
-          key={item.route}
-          item={item}
-          active={active}
-          onSelect={select}
-        />
-      ))}
-    </nav>
-  );
-
-  const navKeyDown = (event: { key: string }) => {
-    if (event.key === 'Escape') collapse();
-  };
-
-  if (variant === 'sen') {
-    return (
-      <div className="fz-mobile-nav fz-mobile-nav-sen" data-state={state} onKeyDown={navKeyDown}>
-        <div className="fz-nav-dismiss" aria-hidden="true" onClick={collapse} />
-        <div className="fz-nav-sen-row">
-          <div ref={triggerLayerRef} className="fz-nav-trigger-layer">{trigger}</div>
-          <div className="fz-nav-composer-layer">{children}</div>
-        </div>
-        <div ref={capsuleLayerRef} className="fz-nav-capsule-layer">{capsule}</div>
-      </div>
-    );
+  function expand() {
+    const scroller = document.querySelector<HTMLElement>('.fz-shell');
+    const top = scroller?.scrollTop ?? 0;
+    trackRef.current = {
+      mode: 'expanded',
+      lastTop: top,
+      anchorTop: top,
+    };
+    setMode('expanded');
   }
 
   return (
-    <div className="fz-mobile-nav fz-mobile-nav-overlay" data-state={state} onKeyDown={navKeyDown}>
-      <div className="fz-nav-dismiss" aria-hidden="true" onClick={collapse} />
-      <div ref={triggerLayerRef} className="fz-nav-trigger-layer">{trigger}</div>
-      <div ref={capsuleLayerRef} className="fz-nav-capsule-layer">{capsule}</div>
-    </div>
-  );
-}
+    <div className={`fz-dock${fromSen ? ' fz-dock-from-sen' : ''}`} data-mode={mode}>
+      <button
+        ref={orbRef}
+        className="fz-orb fz-orb-left"
+        type="button"
+        data-show={!open}
+        aria-label="Buka navigasi"
+        aria-expanded={open}
+        onClick={expand}
+      >
+        <span className="fz-orb-icon">
+          <Icon name={activeDockIcon(active)} size={22} active />
+        </span>
+      </button>
 
-function NavTab({
-  item,
-  active,
-  onSelect,
-}: {
-  item: { route: AppRoute; label: string; icon: IconName };
-  active: AppRoute;
-  onSelect: (route: AppRoute) => void;
-}) {
-  const current = active === item.route;
-  return (
-    <button
-      className="fz-tab-item"
-      type="button"
-      aria-label={item.label}
-      aria-current={current ? 'page' : undefined}
-      onClick={() => onSelect(item.route)}
-    >
-      <span className="nav-icon-badge">
-        <Icon name={item.icon} size={22} active={current} />
-      </span>
-      <span className="fz-tab-label">{item.label}</span>
-    </button>
+      <div
+        ref={rollRef}
+        className="fz-roll fz-dock-roll"
+        data-origin="left"
+        data-open={open}
+      >
+        <div className="fz-roll-bg" aria-hidden="true" />
+        <div className="fz-roll-content">
+          <NavTabs active={active} onNavigate={onNavigate} onCatat={onCatat} />
+        </div>
+      </div>
+    </div>
   );
 }

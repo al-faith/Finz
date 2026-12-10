@@ -14,10 +14,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 
+import type { Auth } from 'firebase/auth';
 import { localDateString, monthKey } from '../design/dates.ts';
 import { monthsInRange } from '../domain/history.ts';
 import { buildSnapshot, toSnapshotTransaction } from './cloud-mapper.ts';
 import type {
+  AccountInfo,
   CreateGoalInput,
   CreateTransactionInput,
   CreateWalletInput,
@@ -70,6 +72,8 @@ export interface CloudVisibilitySource {
 export interface CloudRepositoryOptions {
   db: Firestore;
   uid: string;
+  auth?: Auth;
+  account?: AccountInfo;
   subscribe?: CloudSubscribe;
   now?: () => Date;
   visibility?: CloudVisibilitySource | null;
@@ -96,9 +100,11 @@ type Source = 'profile' | 'wallets' | 'categories' | 'budgets' | 'goals' | 'tran
 export class CloudRepository implements FinanceRepository {
   readonly mode = 'cloud' as const;
   readonly actions: FinanceActions;
+  account?: AccountInfo;
 
   private readonly database: Firestore;
   private readonly uid: string;
+  private readonly auth: Auth | null;
   private readonly subscribe: CloudSubscribe;
   private readonly now: () => Date;
   private readonly visibility: CloudVisibilitySource | null;
@@ -126,6 +132,8 @@ export class CloudRepository implements FinanceRepository {
   constructor(options: CloudRepositoryOptions) {
     this.database = options.db;
     this.uid = options.uid;
+    this.auth = options.auth ?? null;
+    this.account = options.account;
     this.subscribe = options.subscribe ?? defaultSubscribe;
     this.now = options.now ?? (() => new Date());
     this.visibility =
@@ -137,21 +145,73 @@ export class CloudRepository implements FinanceRepository {
 
     this.actions = {
       createWallet: (input) => this.track(this.writeWallet(input)),
-      createTransaction: (input) => this.track(this.writeTransaction(input)),
+      updateWallet: (id, name) => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .updateWallet(this.uid, id, { name })
+          .then(() => undefined),
+      ),
+      deleteWallet: (id) => this.track(
+        createFirestoreFinzDataStore(this.database).deleteWallet(this.uid, id),
+      ),
+      createCategory: (input) => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .createCategory(this.uid, input)
+          .then(() => undefined),
+      ),
+      deleteCategory: (id) => this.track(
+        createFirestoreFinzDataStore(this.database).deleteCategory(this.uid, id),
+      ),
+      upsertBudget: (input) => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .upsertBudget(this.uid, input)
+          .then(() => undefined),
+      ),
+      deleteBudget: (id) => this.track(
+        createFirestoreFinzDataStore(this.database).deleteBudget(this.uid, id),
+      ),
+      createTransaction: (input) => this.track(this.writeTransaction(input)).then((id) => {
+        this.monthCache.clear();
+        return id;
+      }),
       softDeleteTransaction: (id) => this.track(
         createFirestoreFinzDataStore(this.database).softDeleteTransaction(this.uid, id),
-      ),
+      ).then(() => {
+        this.monthCache.clear();
+      }),
       restoreTransaction: (id) => this.track(
         createFirestoreFinzDataStore(this.database).restoreTransaction(this.uid, id),
-      ),
+      ).then(() => {
+        this.monthCache.clear();
+      }),
       setDisplayName: (name) => this.track(
         createFirestoreFinzDataStore(this.database)
           .updateProfile(this.uid, { displayName: name.trim() || null })
           .then(() => undefined),
       ),
+      grantAiConsent: () => this.track(
+        createFirestoreFinzDataStore(this.database)
+          .updateProfile(this.uid, { aiConsentAt: new Date().toISOString() })
+          .then(() => undefined),
+      ),
+      recordAiAction: (input) => this.track(
+        createFirestoreFinzDataStore(this.database).createAiActionLog(this.uid, input),
+      ),
+      listChatLogs: () => createFirestoreFinzDataStore(this.database).listChatLogs(this.uid),
+      appendChatLog: (input) => this.track(
+        createFirestoreFinzDataStore(this.database).createChatLog(this.uid, input),
+      ),
+      clearChatLogs: () => this.track(
+        createFirestoreFinzDataStore(this.database).clearChatLogs(this.uid),
+      ),
       createGoal: (input) => this.track(this.writeGoal(input)),
-      depositToGoal: (input) => this.track(this.writeDeposit(input)),
-      withdrawFromGoal: (input) => this.track(this.writeWithdraw(input)),
+      depositToGoal: (input) => this.track(this.writeDeposit(input)).then((id) => {
+        this.monthCache.clear();
+        return id;
+      }),
+      withdrawFromGoal: (input) => this.track(this.writeWithdraw(input)).then((id) => {
+        this.monthCache.clear();
+        return id;
+      }),
       closeGoal: (goalId, status) => this.track(
         createFirestoreFinzDataStore(this.database)
           .updateGoal(this.uid, goalId, { status })
@@ -170,7 +230,35 @@ export class CloudRepository implements FinanceRepository {
       ),
       wipeAllData: (options) => this.track(
         createFirestoreFinzDataStore(this.database).wipeAllData(this.uid, options),
-      ),
+      ).then((res) => {
+        this.monthCache.clear();
+        return res;
+      }),
+      ...(this.auth ? {
+        linkGoogleAccount: async () => {
+          const { linkAnonymousWithGoogle } = await import('../auth/google-auth.ts');
+          const outcome = await linkAnonymousWithGoogle(this.auth!);
+          if (outcome.kind === 'linked') {
+            this.account = outcome.account;
+            const currentName = this.profile?.displayName?.trim();
+            const googleName = outcome.account.displayName?.trim();
+            if ((!currentName || currentName === 'Sahabat') && googleName) {
+              await createFirestoreFinzDataStore(this.database)
+                .updateProfile(this.uid, { displayName: googleName })
+                .catch(() => undefined);
+            }
+          }
+          return outcome;
+        },
+        signInWithGoogle: async (usePendingCredential = false) => {
+          const { signInWithGoogleAccount } = await import('../auth/google-auth.ts');
+          await signInWithGoogleAccount(this.auth!, usePendingCredential);
+        },
+        signOutAccount: async () => {
+          const { signOutCurrentAccount } = await import('../auth/google-auth.ts');
+          await signOutCurrentAccount(this.auth!);
+        },
+      } : {}),
     };
   }
 
@@ -251,7 +339,7 @@ export class CloudRepository implements FinanceRepository {
       categoryId: transfer ? null : input.categoryId ?? null,
       note: input.description,
       date: input.date || localDateString(),
-      source: 'manual',
+      source: input.source ?? 'manual',
       description: input.description,
       payment: null,
       deletedAt: null,
@@ -411,7 +499,11 @@ export class CloudRepository implements FinanceRepository {
     this.monthCache.delete(month);
     const result = buildSnapshot({
       today: localDateString(this.now()),
-      profile: { id: this.uid, displayName: this.profile?.displayName ?? null },
+      profile: {
+        id: this.uid,
+        displayName: this.profile?.displayName ?? null,
+        aiConsentAt: this.profile?.aiConsentAt ?? null,
+      },
       wallets: this.wallets,
       categories: this.categories,
       budgets: this.budgets,

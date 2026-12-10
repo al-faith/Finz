@@ -44,3 +44,9 @@ export function useEmulator(env: RuntimeEnv): boolean {
 export function firebaseEmulatorHost(env: RuntimeEnv): string {
   return value(env, 'VITE_FIREBASE_EMULATOR_HOST') ?? '127.0.0.1';
 }
+
+export function readAiEndpoint(env: RuntimeEnv): string | null {
+  const endpoint = value(env, 'VITE_FINZ_AI_ENDPOINT');
+  if (!endpoint) return null;
+  return endpoint.replace(/\/+$/, '');
+}

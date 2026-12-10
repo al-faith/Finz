@@ -6,6 +6,7 @@ export type CategoryKind = 'income' | 'expense';
 export interface Profile {
   id: string;
   displayName: string;
+  aiConsentAt?: string | null;
 }
 
 export interface Wallet {
@@ -35,6 +36,7 @@ export interface Transaction {
 
 export interface Budget {
   id: string;
+  categoryId?: string;
   name: string;
   spent: number;
   limit: number;
@@ -72,6 +74,7 @@ export interface CreateTransactionInput {
   categoryId?: string;
   description: string;
   date: string;
+  source?: 'manual' | 'ai';
 }
 
 export interface CreateGoalInput {
@@ -121,12 +124,63 @@ export interface WipeOptions {
   onProgress?: (progress: WipeProgress) => void;
 }
 
+export interface AiActionLogInput {
+  entity: 'transaction' | 'wallet' | 'category' | 'budget' | 'goal' | 'recurring_rule' | 'debt';
+  operation: 'create' | 'update' | 'delete' | 'transfer';
+  summary: string;
+  before: Array<Record<string, unknown>>;
+  after: Array<Record<string, unknown>>;
+  kind: 'apply' | 'undo';
+  originActionId?: string | null;
+}
+
+export interface ChatMessageRecord {
+  id: string;
+  sender: 'user' | 'ai';
+  messageText: string;
+  attachedWidgetType: 'none' | 'table' | 'chart' | 'transaction_card';
+  widgetPayload?: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface CreateCategoryInput {
+  name: string;
+  type: CategoryKind;
+}
+
+export interface UpsertBudgetInput {
+  categoryId: string;
+  monthlyLimit: number;
+}
+
+export interface AccountInfo {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  isAnonymous: boolean;
+}
+
+export type GoogleLinkResult =
+  | { kind: 'linked'; account: AccountInfo }
+  | { kind: 'already-in-use'; message: string };
+
 export interface FinanceActions {
   createWallet(input: CreateWalletInput): Promise<void>;
+  updateWallet?(id: string, name: string): Promise<void>;
+  deleteWallet?(id: string): Promise<void>;
+  createCategory?(input: CreateCategoryInput): Promise<void>;
+  deleteCategory?(id: string): Promise<void>;
+  upsertBudget?(input: UpsertBudgetInput): Promise<void>;
+  deleteBudget?(id: string): Promise<void>;
   createTransaction(input: CreateTransactionInput): Promise<string>;
   softDeleteTransaction(id: string): Promise<void>;
   restoreTransaction(id: string): Promise<void>;
   setDisplayName(name: string): Promise<void>;
+  grantAiConsent?(): Promise<void>;
+  recordAiAction?(input: AiActionLogInput): Promise<string>;
+  listChatLogs?(): Promise<ChatMessageRecord[]>;
+  appendChatLog?(input: Omit<ChatMessageRecord, 'id' | 'createdAt'>): Promise<ChatMessageRecord>;
+  clearChatLogs?(): Promise<void>;
   createGoal(input: CreateGoalInput): Promise<void>;
   depositToGoal(input: DepositToGoalInput): Promise<string>;
   withdrawFromGoal(input: WithdrawFromGoalInput): Promise<string>;
@@ -135,6 +189,9 @@ export interface FinanceActions {
   recomputeBalances(): Promise<RecomputeResult>;
   exportData(): Promise<ExportData>;
   wipeAllData(options?: WipeOptions): Promise<WipeResult>;
+  linkGoogleAccount?(): Promise<GoogleLinkResult>;
+  signInWithGoogle?(usePendingCredential?: boolean): Promise<void>;
+  signOutAccount?(): Promise<void>;
 }
 
 export interface MonthTransactions {
@@ -144,6 +201,7 @@ export interface MonthTransactions {
 
 export interface FinanceRepository {
   readonly mode: FinanceRepositoryMode;
+  readonly account?: AccountInfo;
   readonly actions?: FinanceActions;
   loadSnapshot(): Promise<FinanceSnapshot>;
   loadMonth?(monthKey: string): Promise<MonthTransactions>;

@@ -1,7 +1,11 @@
+.fz-history-screen {
+  gap: var(--dp-layout-card-gap);
+}
+
 .fz-history-layout {
   display: flex;
   flex-direction: column;
-  gap: var(--dp-layout-section-gap);
+  gap: var(--dp-layout-card-gap);
   min-width: 0;
 }
 
@@ -140,7 +144,7 @@
 .fz-status-chip[data-status='hemat'] {
   border-color: var(--dp-color-kunyit);
   background: var(--dp-color-kunyit-soft);
-  color: var(--dp-color-on-kunyit);
+  color: var(--dp-color-on-kunyit-soft);
 }
 
 .fz-status-chip[data-status='boros'] {
@@ -178,7 +182,7 @@
   padding: var(--dp-space-2) var(--dp-space-3);
   border-radius: var(--dp-radius-sm);
   background: var(--dp-color-kunyit-soft);
-  color: var(--dp-color-on-kunyit);
+  color: var(--dp-color-on-kunyit-soft);
   font-size: var(--dp-text-xs);
   font-weight: var(--dp-weight-semibold);
   line-height: var(--dp-leading-normal);
@@ -212,6 +216,8 @@
 }
 
 .fz-filter-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
   scrollbar-width: none;
 }
 
@@ -498,7 +504,7 @@
       'grafik boros'
       'daftar samping';
     align-items: start;
-    gap: 20px;
+    gap: var(--dp-layout-card-gap-desktop);
   }
 
   .fz-history-screen > .fz-page-header {
@@ -542,7 +548,7 @@
 
   .fz-history-screen .fz-history-side {
     grid-area: samping;
-    gap: 20px;
+    gap: var(--dp-layout-card-gap-desktop);
   }
 
   .fz-history-screen .fz-history-chart .fz-chart-svg {
@@ -555,16 +561,9 @@
   }
 }
 
-.fz-app[data-motion='reduce'] .fz-chart-bar,
-.fz-app[data-motion='reduce'] .fz-chart-daily-line {
-  animation: none;
-  opacity: 1;
-  transform: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .fz-app[data-motion='system'] .fz-chart-bar,
-  .fz-app[data-motion='system'] .fz-chart-daily-line {
+  .fz-chart-bar,
+  .fz-chart-daily-line {
     animation: none;
     opacity: 1;
     transform: none;

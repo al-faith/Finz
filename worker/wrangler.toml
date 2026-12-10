@@ -4,6 +4,7 @@ compatibility_date = "2026-11-28"
 workers_dev = true
 
 [vars]
-FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
-GEMINI_MODEL = "gemini-2.5-flash"
-ALLOWED_ORIGINS = "http://localhost:5173"
+FIREBASE_PROJECT_ID = "myfinz-our"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODEL = "gemini-2.5-flash-lite"
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://myfinz-our.web.app,https://myfinz-our.firebaseapp.com"

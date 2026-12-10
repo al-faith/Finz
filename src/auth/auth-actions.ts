@@ -99,7 +99,10 @@ export function createAuthActions<State>(
   };
 }
 
-/** Extracted from createFinzCloudSession: keep an existing session or create an anonymous user. */
+/** Wait for persisted Firebase Auth state first so Google sessions are never overwritten by a new guest session. */
 export async function getOrSignInAnonymousUser(auth: Auth): Promise<{ user: User }> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
   return auth.currentUser ? { user: auth.currentUser } : await signInAnonymously(auth);
 }

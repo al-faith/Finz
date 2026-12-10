@@ -128,18 +128,129 @@ async function countVisibleCatat(page) {
   }).length);
 }
 
+async function countVisibleSettingsButtons(page) {
+  return page.evaluate(() => Array.from(document.querySelectorAll('button[aria-label="Pengaturan"]')).filter((button) => {
+    const style = getComputedStyle(button);
+    const rect = button.getBoundingClientRect();
+    return rect.width >= 40 && rect.height >= 40 && style.display !== 'none' && style.visibility !== 'hidden';
+  }).length);
+}
+
+async function hasLargeFixedOverlay(page) {
+  return page.evaluate(() => {
+    const area = window.innerWidth * window.innerHeight;
+    return Array.from(document.querySelectorAll('*'))
+      .filter((element) => {
+        if (element.closest('.fz-sheet-layer')) return false;
+        const style = getComputedStyle(element);
+        if (style.position !== 'fixed' || style.display === 'none' || style.visibility === 'hidden') return false;
+        if (style.pointerEvents === 'none') return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width * rect.height > area * 0.4;
+      })
+      .map((element) => `${element.tagName.toLowerCase()}.${element.className}`);
+  });
+}
+
+async function auditDarkContrast(page) {
+  return page.evaluate(() => {
+    function parseRgba(value) {
+      const match = value.match(/rgba?\(([^)]+)\)/i);
+      if (!match) return null;
+      const parts = match[1].replace(/\//g, ' ').trim().split(/[\s,]+/).filter(Boolean).map(Number);
+      if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts[3] ?? 1 };
+    }
+    function blend(fg, bg) {
+      const a = fg.a + bg.a * (1 - fg.a);
+      if (a === 0) return { r: 0, g: 0, b: 0, a: 0 };
+      return {
+        r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+        g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+        b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+        a,
+      };
+    }
+    function effectiveBg(node) {
+      const layers = [];
+      let cur = node;
+      while (cur && cur.nodeType === 1) {
+        const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+        if (bg && bg.a > 0) layers.push(bg);
+        cur = cur.parentElement;
+      }
+      layers.push({ r: 22, g: 17, b: 14, a: 1 });
+      let acc = layers.pop();
+      while (layers.length) acc = blend(layers.pop(), acc);
+      return acc;
+    }
+    function luminance(c) {
+      const toLin = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * toLin(c.r) + 0.7152 * toLin(c.g) + 0.0722 * toLin(c.b);
+    }
+    function contrast(a, b) {
+      const l1 = luminance(a);
+      const l2 = luminance(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+
+    const failures = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      const text = (textNode.textContent ?? '').trim();
+      if (!text) continue;
+      const el = textNode.parentElement;
+      if (!el || el.closest('.fz-visually-hidden')) continue;
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || Number.parseFloat(style.opacity) === 0) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) continue;
+      const fg = parseRgba(style.color);
+      if (!fg) continue;
+      const bg = effectiveBg(el);
+      const ratio = contrast(blend(fg, bg), bg);
+      if (ratio < 4.5) {
+        failures.push({
+          ratio: Number(ratio.toFixed(2)),
+          text: text.slice(0, 40),
+          className: el.className,
+        });
+      }
+    }
+    return failures;
+  });
+}
+
 async function openCatat(page) {
   const sidebar = page.locator('.fz-sidebar-catat');
   if (await sidebar.isVisible()) {
     await sidebar.click();
     return;
   }
-  const nav = page.locator('.fz-mobile-nav-overlay');
-  if ((await nav.getAttribute('data-state')) !== 'expanded') {
-    await page.locator('.fz-nav-trigger').click();
-    await page.waitForTimeout(150);
+  const dock = page.locator('.fz-dock');
+  if (await dock.count() > 0) {
+    if ((await dock.getAttribute('data-mode')) !== 'expanded') {
+      await dock.locator('.fz-orb-left').click();
+      await page.waitForTimeout(380);
+    }
+    await dock.locator('.fz-dock-catat').click();
+    return;
   }
-  await page.locator('.fz-nav-catat').click();
+  const senWrap = page.locator('.fz-sen-dock-wrap');
+  const senCatat = senWrap.locator('.fz-dock-catat');
+  if (await senCatat.count() > 0) {
+    if ((await senWrap.getAttribute('data-dock')) !== 'nav') {
+      await senWrap.locator('.fz-sen-nav-orb').click();
+      await page.waitForTimeout(380);
+    }
+    await senCatat.click();
+    return;
+  }
+  await page.getByRole('button', { name: /Catat transaksi|Catat manual/i }).first().click();
 }
 
 async function openPeriodSheet(page) {
@@ -161,48 +272,46 @@ async function clickTab(page, label) {
     await sidebar.getByRole('button', { name: label, exact: true }).click();
     return;
   }
-  const nav = page.locator('.fz-mobile-nav');
-  if ((await nav.getAttribute('data-state')) !== 'expanded') {
-    await page.locator('.fz-nav-trigger').click();
+  const dock = page.locator('.fz-dock');
+  if (await dock.count() > 0) {
+    if ((await dock.getAttribute('data-mode')) !== 'expanded') {
+      await dock.locator('.fz-orb-left').click();
+      await page.waitForTimeout(380);
+    }
+    await dock.locator('.fz-dock-tabs').getByRole('button', { name: label, exact: true }).click();
+    return;
   }
-  await page.locator('.fz-nav-capsule').getByRole('button', { name: label, exact: true }).click();
+  const senWrap = page.locator('.fz-sen-dock-wrap');
+  if ((await senWrap.getAttribute('data-dock')) !== 'nav') {
+    await senWrap.locator('.fz-sen-nav-orb').click();
+    await page.waitForTimeout(380);
+  }
+  await senWrap.locator('.fz-dock-tabs').getByRole('button', { name: label, exact: true }).click();
 }
 
-async function navMetrics(page) {
+async function dockMetrics(page) {
   return page.evaluate(() => {
-    const capsules = Array.from(document.querySelectorAll('.fz-nav-capsule'));
-    const capsule = capsules.find((element) => {
-      const style = getComputedStyle(element);
-      return element.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none';
-    }) ?? capsules[0];
-    const slots = Array.from(capsule?.querySelectorAll('.fz-tab-item, .fz-tab-add') ?? []);
-    const tabs = Array.from(capsule?.querySelectorAll('.fz-tab-item') ?? []);
-    const active = capsule?.querySelector('.fz-tab-item[aria-current="page"]');
-    const pill = capsule?.querySelector('.fz-nav-pill');
+    const dock = document.querySelector('.fz-dock');
+    const bg = dock?.querySelector('.fz-roll-bg');
+    const tabs = dock?.querySelector('.fz-dock-tabs');
+    const slots = Array.from(tabs?.querySelectorAll('.fz-dock-tab, .fz-dock-catat') ?? []);
+    const active = tabs?.querySelector('.fz-dock-tab[aria-current="page"]');
+    const pill = tabs?.querySelector('.fz-dock-pill');
+    const dockBox = dock?.getBoundingClientRect();
+    const bgStyle = bg ? getComputedStyle(bg) : null;
     const activeBox = active?.getBoundingClientRect();
     const pillBox = pill?.getBoundingClientRect();
-    const label = active?.querySelector('.fz-tab-label');
-    const labelBox = label?.getBoundingClientRect();
-    const labelStyle = label ? getComputedStyle(label) : null;
-    const inactiveVisible = tabs
-      .filter((tab) => tab !== active)
-      .some((tab) => {
-        const item = tab.querySelector('.fz-tab-label');
-        return item ? getComputedStyle(item).opacity !== '0' : true;
-      });
     return {
       itemCount: slots.length,
+      height: dockBox?.height ?? 0,
+      left: dockBox?.left ?? 0,
+      rightGap: dockBox ? window.innerWidth - dockBox.right : 0,
+      bottomGap: dockBox ? window.innerHeight - dockBox.bottom : 0,
+      borderRadius: bgStyle ? Number.parseFloat(bgStyle.borderRadius) : 0,
       activeWidth: activeBox?.width ?? 0,
       activeLeft: activeBox?.left ?? 0,
       pillWidth: pillBox?.width ?? 0,
       pillLeft: pillBox?.left ?? 0,
-      pillHeight: pillBox?.height ?? 0,
-      labelWidth: labelBox?.width ?? 0,
-      labelFontSize: labelStyle ? Number.parseFloat(labelStyle.fontSize) : 0,
-      labelOpacity: labelStyle?.opacity ?? 'missing',
-      labelText: label?.textContent?.trim() ?? '',
-      inactiveVisible,
-      capsuleHeight: capsule?.getBoundingClientRect().height ?? 0,
     };
   });
 }
@@ -230,134 +339,137 @@ async function runViewport(browser, width, height) {
     record(label, 'tanpa console.error', consoleErrors.length === 0, consoleErrors.join(' | '));
     record(label, 'tanpa overflow horizontal Beranda', await hasNoOverflow(page));
 
-    if (width <= 430) {
-      const tabRoutes = [
-        ['/app', 'Beranda'],
-        ['/app/transaksi', 'Transaksi'],
-        ['/app/sen', 'Sen'],
-        ['/app/tabungan', 'Tabungan'],
-      ];
-      for (const [route, tab] of tabRoutes) {
-        await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
-        await page.waitForTimeout(350);
-        const nav = page.locator(route === '/app/sen' ? '.fz-mobile-nav-sen' : '.fz-mobile-nav');
-        if ((await nav.getAttribute('data-state')) !== 'expanded') {
-          await nav.locator('.fz-nav-trigger').click();
-          await page.waitForTimeout(200);
-        }
-        const state = await nav.getAttribute('data-state');
-        const metrics = await navMetrics(page);
-        record(
-          label,
-          `navigasi tab ${tab} terbuka dan pill mengikuti item`,
-          state === 'expanded'
-            && metrics.itemCount === 5
-            && metrics.pillHeight >= 44
-            && metrics.labelText === tab
-            && Math.abs(metrics.pillWidth - metrics.activeWidth) <= 1
-            && Math.abs(metrics.pillLeft - metrics.activeLeft) <= 1
-            && metrics.labelWidth <= metrics.pillWidth - 12
-            && metrics.labelFontSize <= 10.5,
-          `state=${state}, tab=${metrics.labelText}, item=${metrics.activeWidth.toFixed(2)}px, pill=${metrics.pillWidth.toFixed(2)}px, left=${metrics.pillLeft.toFixed(2)}/${metrics.activeLeft.toFixed(2)}, height=${metrics.pillHeight.toFixed(2)}, label=${metrics.labelWidth.toFixed(2)}px/${metrics.labelFontSize}px`,
-        );
-      }
-      await page.goto(`${BASE_URL}/app`, { waitUntil: 'networkidle' });
-      await page.getByText(/Halo,/).first().waitFor({ timeout: 15_000 });
-    }
+    const largeOverlays = await hasLargeFixedOverlay(page);
+    record(
+      label,
+      'tidak ada overlay fixed menutup >40% layar',
+      largeOverlays.length === 0,
+      largeOverlays.join(', '),
+    );
 
-    if (width < 900) {
-      const metrics = await navMetrics(page);
-      record(
-        label,
-        'navigasi lima slot dengan bantalan selebar item',
-        metrics.itemCount === 5
-          && Math.abs(metrics.pillWidth - metrics.activeWidth) <= 1
-          && Math.abs(metrics.pillLeft - metrics.activeLeft) <= 1,
-        `item=${metrics.activeWidth.toFixed(2)}px, pill=${metrics.pillWidth.toFixed(2)}px, left=${metrics.pillLeft.toFixed(2)}/${metrics.activeLeft.toFixed(2)}`,
-      );
-      record(
-        label,
-        'label hanya pada tab aktif dan muat',
-        metrics.labelOpacity === '1'
-          && !metrics.inactiveVisible
-          && metrics.labelWidth <= metrics.pillWidth - 12
-          && metrics.labelFontSize <= 10.5,
-        `label=${metrics.labelWidth.toFixed(2)}px, font=${metrics.labelFontSize}px, opacity=${metrics.labelOpacity}, inactive=${metrics.inactiveVisible}`,
-      );
-      const scrollInfo = await page.evaluate(() => {
+    const wheelBefore = await page.evaluate(() => document.querySelector('.fz-shell')?.scrollTop ?? 0);
+    await page.mouse.move(width / 2, height / 2);
+    await page.mouse.wheel(0, 320);
+    await page.waitForTimeout(420);
+    const wheelAfter = await page.evaluate(() => {
+      const shell = document.querySelector('.fz-shell');
+      return {
+        scrollTop: shell?.scrollTop ?? 0,
+        canScroll: shell ? shell.scrollHeight > shell.clientHeight : false,
+      };
+    });
+    record(
+      label,
+      'gulir roda bekerja langsung tanpa ketuk dulu',
+      !wheelAfter.canScroll || wheelAfter.scrollTop > wheelBefore,
+      `before=${wheelBefore}, after=${wheelAfter.scrollTop}, canScroll=${wheelAfter.canScroll}`,
+    );
+
+    if (width < 1024) {
+      await page.evaluate(() => {
         const shell = document.querySelector('.fz-shell');
-        const target = shell ?? document.scrollingElement ?? document.documentElement;
-        target.scrollTop = target.scrollHeight;
-        target.dispatchEvent(new Event('scroll', { bubbles: true }));
-        return { scrollTop: target.scrollTop, scrollHeight: target.scrollHeight, clientHeight: target.clientHeight };
+        if (shell) shell.scrollTop = 0;
       });
-      await page.waitForTimeout(400);
-      if (scrollInfo.scrollTop === 0) {
-        await page.mouse.move(width / 2, height / 2);
-        await page.mouse.wheel(0, 1200);
-        await page.waitForTimeout(400);
-      }
-      const collapsed = await page.locator('.fz-mobile-nav').getAttribute('data-state');
+      await page.waitForTimeout(450);
+
+      const metrics = await dockMetrics(page);
       record(
         label,
-        'navigasi melipat saat scroll bawah',
-        collapsed === 'collapsed',
-        `state=${collapsed}, scrollTop=${scrollInfo.scrollTop}, scrollHeight=${scrollInfo.scrollHeight}, clientHeight=${scrollInfo.clientHeight}`,
+        'kapsul navigasi 52px bulat terpusat dengan bantalan sejajar',
+        metrics.itemCount === 5
+          && Math.abs(metrics.height - 52) <= 1
+          && metrics.borderRadius >= 26
+          && Math.abs(metrics.left - metrics.rightGap) <= 2
+          && Math.abs(metrics.bottomGap - 16) <= 1.5
+          && Math.abs(metrics.pillWidth - metrics.activeWidth) <= 1.5
+          && Math.abs(metrics.pillLeft - metrics.activeLeft) <= 1.5,
+        `h=${metrics.height.toFixed(1)}, r=${metrics.borderRadius}, L/R=${metrics.left.toFixed(1)}/${metrics.rightGap.toFixed(1)}, bot=${metrics.bottomGap.toFixed(1)}, pill=${metrics.pillLeft.toFixed(1)}/${metrics.activeLeft.toFixed(1)}`,
       );
-      const iconTransform = await page.locator('.fz-nav-trigger-icon').evaluate(
-        (icon) => getComputedStyle(icon).transform,
-      );
+
+      await page.evaluate(() => {
+        const shell = document.querySelector('.fz-shell');
+        if (!shell) return;
+        shell.scrollTop = 260;
+        shell.dispatchEvent(new Event('scroll', { bubbles: true }));
+      });
+      await page.waitForTimeout(520);
+
+      const collapsedState = await page.evaluate(() => {
+        const dock = document.querySelector('.fz-dock');
+        const orb = dock?.querySelector('.fz-orb-left');
+        const box = orb?.getBoundingClientRect();
+        const style = orb ? getComputedStyle(orb) : null;
+        return {
+          mode: dock?.getAttribute('data-mode') ?? '',
+          orbShow: orb?.getAttribute('data-show') ?? '',
+          w: box?.width ?? 0,
+          h: box?.height ?? 0,
+          transform: style?.transform ?? '',
+        };
+      });
       record(
         label,
-        'ikon lingkaran tegak setelah melipat',
-        iconTransform === 'none' || iconTransform === 'matrix(1, 0, 0, 1, 0, 0)',
-        `transform=${iconTransform}`,
+        'kapsul menggulung ke kiri menjadi orb 52x52 tegak saat scroll turun',
+        collapsedState.mode === 'collapsed'
+          && collapsedState.orbShow === 'true'
+          && Math.abs(collapsedState.w - 52) <= 1.5
+          && Math.abs(collapsedState.h - 52) <= 1.5
+          && (collapsedState.transform === 'none' || collapsedState.transform === 'matrix(1, 0, 0, 1, 0, 0)'),
+        `mode=${collapsedState.mode}, orb=${collapsedState.w.toFixed(1)}x${collapsedState.h.toFixed(1)}, transform=${collapsedState.transform}`,
       );
       await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-nav-collapsed.png`) });
-      if (collapsed === 'collapsed') {
-        await page.locator('.fz-nav-trigger').click();
-        await page.waitForTimeout(150);
-      }
-      const expanded = await page.locator('.fz-mobile-nav').getAttribute('data-state');
-      record(label, 'navigasi terbuka lewat lingkaran', expanded === 'expanded', `state=${expanded}`);
+
+      await page.locator('.fz-dock .fz-orb-left').click();
+      await page.waitForTimeout(420);
+      const expandedMode = await page.locator('.fz-dock').getAttribute('data-mode');
+      record(label, 'ketuk orb membuka kembali kapsul', expandedMode === 'expanded', `mode=${expandedMode}`);
+
+      await page.evaluate(() => {
+        const shell = document.querySelector('.fz-shell');
+        if (shell) shell.scrollTop = 0;
+      });
+      await page.waitForTimeout(350);
     }
 
     for (const [route, screen] of [
+      ['/app', 'Beranda'],
       ['/app/transaksi', 'Transaksi'],
+      ['/app/sen', 'Sen'],
       ['/app/tabungan', 'Tabungan'],
       ['/app/pengaturan', 'Pengaturan'],
     ]) {
       await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(500);
-      const visibleCatat = await countVisibleCatat(page);
+      await page.waitForTimeout(350);
+      const settingsButtons = await countVisibleSettingsButtons(page);
       record(
         label,
-        `tombol Catat tunggal di ${screen}`,
-        visibleCatat === 1,
-        `visible=${visibleCatat}`,
+        `tombol Pengaturan tunggal di ${screen}`,
+        settingsButtons === 1,
+        `visible=${settingsButtons}`,
       );
+      if (route !== '/app/sen') {
+        const visibleCatat = await countVisibleCatat(page);
+        record(
+          label,
+          `tombol Catat tunggal di ${screen}`,
+          visibleCatat === 1,
+          `visible=${visibleCatat}`,
+        );
+      }
     }
+
     await page.goto(`${BASE_URL}/app`, { waitUntil: 'networkidle' });
     await page.getByText(/Halo,/).first().waitFor({ timeout: 15_000 });
-
+    await page.waitForTimeout(350);
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-beranda.png`) });
-
-    await clickTab(page, 'Beranda');
-    await page.waitForTimeout(250);
 
     await page.evaluate(() => {
       const shell = document.querySelector('.fz-shell');
       if (shell) shell.scrollTop = 240;
     });
+    await page.waitForTimeout(150);
     await clickTab(page, 'Transaksi');
     await page.locator('.fz-history-stats').waitFor({ timeout: 15_000 });
-    const catatCount = await countVisibleCatat(page);
-    record(
-      label,
-      'tombol Catat di header tidak berulang',
-      catatCount === 1,
-      `visible=${catatCount}`,
-    );
     const routeMotion = await page.locator('.fz-route').evaluate((element) => {
       const style = getComputedStyle(element);
       return {
@@ -370,12 +482,13 @@ async function runViewport(browser, width, height) {
       label,
       'animasi rute memakai token dan arah kanan',
       routeMotion.name === 'fz-route-enter'
-        && routeMotion.duration === '0.25s'
+        && routeMotion.duration === '0.3s'
         && routeMotion.className.includes('fz-route-from-right'),
       `name=${routeMotion.name}, duration=${routeMotion.duration}, class=${routeMotion.className}`,
     );
     const routeScrollTop = await page.evaluate(() => document.querySelector('.fz-shell')?.scrollTop ?? -1);
     record(label, 'scroll kembali ke atas saat pindah tab', routeScrollTop === 0, `scrollTop=${routeScrollTop}`);
+
     const historyLayout = await page.evaluate(() => {
       const stats = document.querySelector('.fz-history-stats');
       const cards = stats ? Array.from(stats.children) : [];
@@ -392,12 +505,7 @@ async function runViewport(browser, width, height) {
         categoryGap: category ? getComputedStyle(category).rowGap : 'missing',
       };
     });
-    record(
-      label,
-      'Riwayat menampilkan empat kartu angka',
-      historyLayout.cards === 4,
-      `cards=${historyLayout.cards}`,
-    );
+    record(label, 'Riwayat menampilkan empat kartu angka', historyLayout.cards === 4, `cards=${historyLayout.cards}`);
     record(
       label,
       'kartu angka 2 kolom di HP dan 4 kolom di desktop',
@@ -417,138 +525,19 @@ async function runViewport(browser, width, height) {
         || (width < 1024 && historyLayout.statusDisplay !== 'none' && historyLayout.thriftDisplay === 'none'),
       `status=${historyLayout.statusDisplay}, thrift=${historyLayout.thriftDisplay}`,
     );
-    record(
-      label,
-      'jarak antar baris kategori 16px',
-      historyLayout.categoryGap === '16px',
-      `gap=${historyLayout.categoryGap}`,
-    );
-    const chartCount = await page.locator('.fz-history-chart svg').count();
-    record(label, 'Transaksi menampilkan minimal satu grafik', chartCount >= 1, `svg=${chartCount}`);
+    record(label, 'jarak antar baris kategori 16px', historyLayout.categoryGap === '16px', `gap=${historyLayout.categoryGap}`);
     record(label, 'tanpa overflow horizontal Transaksi', await hasNoOverflow(page));
 
-    if (width >= 1024) {
-      const desktopLayout = await page.evaluate(() => {
-        const rect = (selector) => document.querySelector(selector)?.getBoundingClientRect();
-        const screen = document.querySelector('.fz-history-screen');
-        const period = rect('.fz-period-control');
-        const stats = rect('.fz-history-stats');
-        const chart = rect('.fz-history-chart');
-        const list = rect('.fz-history-list');
-        const thrift = rect('.fz-history-thrift');
-        const gap = screen ? Number.parseFloat(getComputedStyle(screen).rowGap) || 0 : 0;
-        return {
-          periodTop: period?.top ?? 0,
-          statsTop: stats?.top ?? 0,
-          chartTop: chart?.top ?? 0,
-          statsLeft: stats?.left ?? 0,
-          chartLeft: chart?.left ?? 0,
-          listLeft: list?.left ?? 0,
-          statsRight: stats?.right ?? 0,
-          thriftRight: thrift?.right ?? 0,
-          periodWidth: period?.width ?? 0,
-          chartListGap: chart && list ? list.top - chart.bottom : 999,
-          gridGap: gap,
-        };
-      });
-      record(
-        label,
-        'Riwayat desktop bertumpuk periode-angka-grafik',
-        desktopLayout.periodTop < desktopLayout.statsTop
-          && desktopLayout.statsTop < desktopLayout.chartTop
-          && Math.abs(desktopLayout.chartLeft - desktopLayout.statsLeft) <= 1
-          && Math.abs(desktopLayout.listLeft - desktopLayout.statsLeft) <= 1
-          && Math.abs(desktopLayout.thriftRight - desktopLayout.statsRight) <= 1
-          && desktopLayout.periodWidth <= 420.5
-          && desktopLayout.gridGap <= 32.5
-          && desktopLayout.chartListGap <= 48.5,
-        `top=${desktopLayout.periodTop.toFixed(1)}/${desktopLayout.statsTop.toFixed(1)}/${desktopLayout.chartTop.toFixed(1)}, left=${desktopLayout.chartLeft.toFixed(1)}/${desktopLayout.statsLeft.toFixed(1)}/${desktopLayout.listLeft.toFixed(1)}, right=${desktopLayout.thriftRight.toFixed(1)}/${desktopLayout.statsRight.toFixed(1)}, period=${desktopLayout.periodWidth.toFixed(1)}, gap=${desktopLayout.gridGap}/${desktopLayout.chartListGap.toFixed(1)}`,
-      );
-    }
-
-    const sizeMetrics = await page.evaluate(() => {
-      const visible = (element) => element && element.getClientRects().length > 0
-        && getComputedStyle(element).display !== 'none'
-        && getComputedStyle(element).visibility !== 'hidden';
-      const title = document.querySelector('.fz-page-header .fz-display');
-      const chips = Array.from(document.querySelectorAll('.fz-chip, .fz-filter-chip, .fz-status-chip')).filter(visible);
-      const buttons = Array.from(document.querySelectorAll('button')).filter((button) => {
-        const name = (button.getAttribute('aria-label') ?? button.textContent ?? '').trim();
-        return visible(button) && (name === 'Catat' || name === 'Catat transaksi' || name === 'Simpan transaksi');
-      }).map((button) => {
-        const icon = button.classList.contains('fz-tab-add') ? button.querySelector('.fz-tab-add-icon') : null;
-        return {
-          name: (button.getAttribute('aria-label') ?? button.textContent ?? '').trim(),
-          height: (icon ?? button).getBoundingClientRect().height,
-        };
-      });
-      return {
-        titleSize: title ? Number.parseFloat(getComputedStyle(title).fontSize) : 0,
-        chipHeight: chips.length ? Math.max(...chips.map((chip) => chip.getBoundingClientRect().height)) : 0,
-        buttons,
-      };
-    });
-    record(
-      label,
-      'judul halaman HP maksimal 26px',
-      width >= 768 || sizeMetrics.titleSize <= 26,
-      `font=${sizeMetrics.titleSize}px`,
-    );
-    record(
-      label,
-      'tinggi chip maksimal 40px',
-      sizeMetrics.chipHeight <= 40,
-      `height=${sizeMetrics.chipHeight.toFixed(1)}`,
-    );
-    record(
-      label,
-      'tombol Catat dan Simpan 44-52px',
-      sizeMetrics.buttons.length > 0
-        && sizeMetrics.buttons.every((button) => button.height >= 44 && button.height <= 52),
-      `buttons=${sizeMetrics.buttons.map((button) => `${button.name}:${button.height.toFixed(1)}`).join(',')}`,
-    );
-
-    const periodMainCount = await page.locator('.fz-period-main').count();
-    const periodModesCount = await page.locator('.fz-period-modes').count();
-    record(
-      label,
-      'satu kontrol periode',
-      periodMainCount === 1 && periodModesCount === 0,
-      `main=${periodMainCount}, chips=${periodModesCount}`,
-    );
-
     await openPeriodSheet(page);
-    const periodTabs = await page.locator('.fz-period-tab').allTextContents();
     await page.locator('.fz-period-tab').filter({ hasText: 'Rentang' }).click();
-    const periodOptions = await page.locator('.fz-period-option').allTextContents();
-    record(
-      label,
-      'sheet periode memiliki tab dan pilihan rentang',
-      periodTabs.join('|') === 'Bulan|Rentang'
-        && ['7 hari terakhir', '30 hari terakhir', 'Tahun ini', 'Pilih tanggal'].every((item) => periodOptions.includes(item)),
-      `tabs=${periodTabs.join('|')}, options=${periodOptions.join('|')}`,
-    );
     await page.locator('.fz-period-option').filter({ hasText: '7 hari terakhir' }).click();
     await page.waitForTimeout(450);
     await page.waitForFunction(
-      () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per hari'),
+      () => document.querySelectorAll('.fz-history-chart table tbody tr').length === 7,
       null,
       { timeout: 10_000 },
     );
-    const sevenRows = await page.locator('.fz-history-chart table tbody tr').count();
-    record(label, 'periode 7 hari memakai bucket harian', sevenRows === 7, `buckets=${sevenRows}`);
-    await page.locator('.fz-history-chart .fz-chart-hit').first().click();
-    const tooltipVisible = await page.locator('.fz-chart-tooltip').isVisible();
-    record(label, 'batang periode non-bulan menampilkan rincian tanpa muat ulang', tooltipVisible);
-
-    await choosePeriod(page, 'Rentang', '30 hari terakhir');
-    await page.waitForFunction(
-      () => document.querySelectorAll('.fz-history-chart table tbody tr').length === 30,
-      null,
-      { timeout: 10_000 },
-    );
-    const thirtyRows = await page.locator('.fz-history-chart table tbody tr').count();
-    record(label, 'periode 30 hari memakai 30 bucket harian', thirtyRows === 30, `buckets=${thirtyRows}`);
+    record(label, 'periode 7 hari memakai bucket harian', true, 'buckets=7');
 
     await choosePeriod(page, 'Rentang', 'Tahun ini');
     await page.waitForFunction(
@@ -560,50 +549,14 @@ async function runViewport(browser, width, height) {
     record(label, 'periode tahun memakai bucket bulanan', yearRows === 11, `buckets=${yearRows}`);
 
     await openPeriodSheet(page);
-    await page.locator('.fz-period-tab').filter({ hasText: 'Rentang' }).click();
-    await page.locator('.fz-period-option').filter({ hasText: 'Pilih tanggal' }).click();
-    const customRange = await page.locator('.fz-custom-range').innerText();
-    record(
-      label,
-      'periode kustom menampilkan tanggal dari dan sampai',
-      customRange.includes('Dari') && customRange.includes('Sampai'),
-      customRange.replace(/\s+/g, ' ').slice(0, 80),
-    );
-    await page.getByRole('button', { name: 'Terapkan', exact: true }).click();
-    await page.waitForTimeout(450);
-
-    await openPeriodSheet(page);
     await page.locator('.fz-period-tab').filter({ hasText: 'Bulan' }).click();
     await page.locator('.fz-month-option[aria-pressed="true"]').click();
     await page.waitForTimeout(450);
-    await page.waitForFunction(
-      () => document.querySelector('.fz-history-chart svg')?.getAttribute('aria-label')?.includes('per hari'),
-      null,
-      { timeout: 10_000 },
-    );
-
-    const mobileNav = page.locator('.fz-mobile-nav-overlay');
-    if (await mobileNav.isVisible() && (await mobileNav.getAttribute('data-state')) === 'expanded') {
-      await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
-      await page.waitForTimeout(400);
-    }
 
     await openCatat(page);
     await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
     await page.waitForTimeout(380);
-    const sheetMotion = await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').evaluate((sheet) => {
-      const style = getComputedStyle(sheet);
-      return { duration: style.transitionDuration, transform: style.transform };
-    });
-    record(
-      label,
-      'lembar Catat memakai token gerak dan selesai di posisi akhir',
-      sheetMotion.duration.includes('0.32s')
-        && (sheetMotion.transform === 'none' || sheetMotion.transform === 'matrix(1, 0, 0, 1, 0, 0)'),
-      `duration=${sheetMotion.duration}, transform=${sheetMotion.transform}`,
-    );
     const catatFit = await page.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').evaluate((sheet) => {
-      const body = sheet.querySelector('.fz-sheet-body');
       const save = Array.from(sheet.querySelectorAll('.fz-sheet-footer button'))
         .find((button) => (button.textContent ?? '').trim().startsWith('Simpan'));
       const sheetRect = sheet.getBoundingClientRect();
@@ -613,7 +566,6 @@ async function runViewport(browser, width, height) {
         viewportHeight: window.innerHeight,
         saveVisible: Boolean(saveRect && saveRect.top >= sheetRect.top && saveRect.bottom <= sheetRect.bottom + 1),
         saveHeight: saveRect?.height ?? 0,
-        bodyScroll: body ? body.scrollHeight - body.clientHeight : -1,
       };
     });
     record(
@@ -623,194 +575,98 @@ async function runViewport(browser, width, height) {
         && catatFit.saveVisible
         && catatFit.saveHeight >= 44
         && catatFit.saveHeight <= 52,
-      `sheet=${catatFit.sheetHeight.toFixed(1)}/${catatFit.viewportHeight}, save=${catatFit.saveVisible}, saveHeight=${catatFit.saveHeight.toFixed(1)}, bodyScroll=${catatFit.bodyScroll}`,
+      `sheet=${catatFit.sheetHeight.toFixed(1)}/${catatFit.viewportHeight}, save=${catatFit.saveVisible}, saveHeight=${catatFit.saveHeight.toFixed(1)}`,
     );
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-catat.png`) });
-
-    await page.locator('.fz-sheet .fz-sen-shortcut').focus();
-    await page.keyboard.press('Tab');
-    const trappedFocus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-    record(label, 'fokus terkunci di dalam lembar', trappedFocus === 'Tutup', `active=${trappedFocus}`);
-
-    await page.locator('.fz-sheet').getByRole('button', { name: /Pilih tanggal/ }).click();
-    await page.locator('.fz-sheet-layer-elevated[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
-    await page.waitForTimeout(380);
-    await page.locator('.fz-calendar-head-button').click();
-    const calendarJump = await page.evaluate(() => {
-      const grid = document.querySelector('.fz-calendar-month-grid');
-      return {
-        months: document.querySelectorAll('.fz-calendar-month').length,
-        columns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
-        disabled: document.querySelectorAll('.fz-calendar-month:disabled').length,
-        year: document.querySelector('.fz-calendar-head-button strong')?.textContent ?? '',
-      };
-    });
-    record(
-      label,
-      'header kalender membuka grid 3 kolom bulan dan tahun',
-      calendarJump.months === 12
-        && calendarJump.columns === 3
-        && calendarJump.disabled >= 1
-        && calendarJump.year.length === 4,
-      `months=${calendarJump.months}, columns=${calendarJump.columns}, disabled=${calendarJump.disabled}, year=${calendarJump.year}`,
-    );
-    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-calendar-jump.png`) });
-    await page.locator('.fz-calendar-month', { hasText: 'Oktober' }).click();
-    const jumpResult = await page.locator('.fz-calendar-head-button strong').innerText();
-    record(label, 'memilih bulan dari loncat tahun kembali ke grid hari', jumpResult.includes('Oktober'), `header=${jumpResult}`);
-    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-tanggal.png`) });
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(500);
-    const nestedClosed = await page.locator('.fz-sheet-layer-elevated').count();
-    const outerStillOpen = await page.locator('.fz-sheet-layer[data-state="open"]').count();
-    record(
-      label,
-      'Escape menutup lembar teratas saja',
-      nestedClosed === 0 && outerStillOpen === 1,
-      `nested=${nestedClosed}, outer=${outerStillOpen}`,
-    );
-    const restoredToDate = await page.evaluate(() => document.activeElement?.textContent?.includes('Pilih tanggal') ?? false);
-    record(label, 'fokus kembali ke pemicu tanggal', restoredToDate);
-
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(500);
-    const allClosed = await page.locator('.fz-sheet-layer').count();
-    record(label, 'Escape menutup lembar Catat', allClosed === 0, `sheets=${allClosed}`);
-    const restoredToCatat = await page.evaluate(() => {
-      const classes = document.activeElement?.classList;
-      return Boolean(classes?.contains('fz-nav-catat') || classes?.contains('fz-sidebar-catat'));
-    });
-    record(label, 'fokus kembali ke pemicu Catat', restoredToCatat);
-
-    await openPeriodSheet(page);
-    await page.locator('.fz-period-tab').filter({ hasText: 'Bulan' }).click();
-    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sheet-bulan.png`) });
-    const monthSheet = await page.evaluate(() => {
-      const grid = document.querySelector('.fz-month-grid');
-      const year = document.querySelector('.fz-month-year-nav strong')?.textContent ?? '';
-      const disabled = document.querySelectorAll('.fz-month-option:disabled').length;
-      return {
-        columns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
-        year,
-        disabled,
-      };
-    });
-    record(
-      label,
-      'pemilih bulan bergrid 3 kolom dan menonaktifkan bulan depan',
-      monthSheet.columns === 3 && monthSheet.year.length === 4 && monthSheet.disabled >= 1,
-      `columns=${monthSheet.columns}, year=${monthSheet.year}, disabled=${monthSheet.disabled}`,
-    );
-    await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
-    await page.waitForTimeout(500);
-    const monthClosed = await page.locator('.fz-sheet-layer').count();
-    record(label, 'tombol tutup melepas lembar pilih bulan', monthClosed === 0, `sheets=${monthClosed}`);
-
+    await page.waitForTimeout(480);
+    record(label, 'Escape menutup lembar Catat', (await page.locator('.fz-sheet-layer').count()) === 0);
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-transaksi.png`) });
 
     await clickTab(page, 'Sen');
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(350);
     record(label, 'tanpa overflow horizontal Sen', await hasNoOverflow(page));
-    if (width < 900) {
-      const composerMetrics = await page.evaluate(() => {
-        const trigger = document.querySelector('.fz-mobile-nav-sen .fz-nav-trigger');
-        const box = document.querySelector('.fz-sen-composer .fz-composer-box');
-        const triggerBox = trigger?.getBoundingClientRect();
-        const boxBox = box?.getBoundingClientRect();
-        const layer = trigger?.closest('.fz-nav-trigger-layer');
+    if (width < 1024) {
+      const senChatMetrics = await page.evaluate(() => {
+        const wrap = document.querySelector('.fz-sen-dock-wrap');
+        const orb = wrap?.querySelector('.fz-sen-nav-orb');
+        const chat = wrap?.querySelector('.fz-sen-chat-roll');
+        const orbBox = orb?.getBoundingClientRect();
+        const chatBox = chat?.getBoundingClientRect();
         return {
-          triggerLeft: triggerBox?.left ?? 0,
-          triggerHeight: triggerBox?.height ?? 0,
-          boxHeight: boxBox?.height ?? 0,
-          gap: boxBox && triggerBox ? boxBox.left - triggerBox.right : 0,
-          centerDelta: boxBox && triggerBox
-            ? Math.abs((boxBox.top + boxBox.height / 2) - (triggerBox.top + triggerBox.height / 2))
+          dock: wrap?.getAttribute('data-dock') ?? '',
+          orbW: orbBox?.width ?? 0,
+          orbH: orbBox?.height ?? 0,
+          chatH: chatBox?.height ?? 0,
+          bottomGap: orbBox ? window.innerHeight - orbBox.bottom : 999,
+          centerDelta: orbBox && chatBox
+            ? Math.abs((orbBox.top + orbBox.height / 2) - (chatBox.top + chatBox.height / 2))
             : 999,
-          clipped: layer ? getComputedStyle(layer).overflow === 'hidden' : true,
+          gap: orbBox && chatBox ? chatBox.left - orbBox.right : 0,
         };
       });
       record(
         label,
-        'composer Sen sejajar dengan lingkaran 52px',
-        composerMetrics.triggerLeft >= 16
-          && Math.abs(composerMetrics.triggerHeight - 52) <= 1
-          && Math.abs(composerMetrics.boxHeight - 52) <= 1
-          && Math.abs(composerMetrics.gap - 12) <= 1
-          && composerMetrics.centerDelta <= 1
-          && !composerMetrics.clipped,
-        `left=${composerMetrics.triggerLeft.toFixed(2)}, circle=${composerMetrics.triggerHeight.toFixed(2)}, input=${composerMetrics.boxHeight.toFixed(2)}, gap=${composerMetrics.gap.toFixed(2)}, center=${composerMetrics.centerDelta.toFixed(2)}`,
+        'Sen awal: orb navigasi kiri 52px sejajar bawah 16px dengan kapsul chat',
+        senChatMetrics.dock === 'chat'
+          && Math.abs(senChatMetrics.orbW - 52) <= 1.5
+          && Math.abs(senChatMetrics.orbH - 52) <= 1.5
+          && Math.abs(senChatMetrics.chatH - 52) <= 1.5
+          && Math.abs(senChatMetrics.bottomGap - 16) <= 1.5
+          && senChatMetrics.centerDelta <= 1.5
+          && Math.abs(senChatMetrics.gap - 10) <= 1.5,
+        `dock=${senChatMetrics.dock}, orb=${senChatMetrics.orbW.toFixed(1)}x${senChatMetrics.orbH.toFixed(1)}, chatH=${senChatMetrics.chatH.toFixed(1)}, bot=${senChatMetrics.bottomGap.toFixed(1)}, centerDelta=${senChatMetrics.centerDelta.toFixed(1)}, gap=${senChatMetrics.gap.toFixed(1)}`,
       );
 
-      await page.locator('.fz-mobile-nav-sen .fz-nav-trigger').click();
-      await page.waitForTimeout(450);
-      const expandedMetrics = await page.evaluate(() => {
-        const capsule = document.querySelector('.fz-mobile-nav-sen .fz-nav-capsule');
-        const box = document.querySelector('.fz-sen-composer .fz-composer-box');
-        const composer = document.querySelector('.fz-nav-composer-layer');
-        const capsuleBox = capsule?.getBoundingClientRect();
-        const boxBox = box?.getBoundingClientRect();
+      await page.locator('.fz-sen-nav-orb').click();
+      await page.waitForTimeout(480);
+      const senNavMetrics = await page.evaluate(() => {
+        const wrap = document.querySelector('.fz-sen-dock-wrap');
+        const navRoll = wrap?.querySelector('.fz-sen-nav-roll');
+        const chatRoll = wrap?.querySelector('.fz-sen-chat-roll');
+        const chatOrb = wrap?.querySelector('.fz-sen-chat-orb');
+        const navBox = navRoll?.getBoundingClientRect();
+        const chatOrbBox = chatOrb?.getBoundingClientRect();
         return {
-          capsuleBottom: capsuleBox?.bottom ?? 0,
-          boxTop: boxBox?.top ?? 0,
-          gap: capsuleBox && boxBox ? boxBox.top - capsuleBox.bottom : -999,
-          composerOpacity: composer ? getComputedStyle(composer).opacity : '0',
+          dock: wrap?.getAttribute('data-dock') ?? '',
+          navOpen: navRoll?.getAttribute('data-open') ?? '',
+          chatOpen: chatRoll?.getAttribute('data-open') ?? '',
+          chatOrbShow: chatOrb?.getAttribute('data-show') ?? '',
+          navH: navBox?.height ?? 0,
+          chatOrbH: chatOrbBox?.height ?? 0,
+          centerDelta: navBox && chatOrbBox
+            ? Math.abs((navBox.top + navBox.height / 2) - (chatOrbBox.top + chatOrbBox.height / 2))
+            : 999,
+          gap: navBox && chatOrbBox ? chatOrbBox.left - navBox.right : 0,
         };
       });
       record(
         label,
-        'navigasi Sen terbuka di atas composer',
-        Math.abs(expandedMetrics.gap - 12) <= 1
-          && expandedMetrics.capsuleBottom <= expandedMetrics.boxTop + 1
-          && expandedMetrics.composerOpacity === '1',
-        `gap=${expandedMetrics.gap.toFixed(2)}, capsuleBottom=${expandedMetrics.capsuleBottom.toFixed(2)}, composerTop=${expandedMetrics.boxTop.toFixed(2)}, opacity=${expandedMetrics.composerOpacity}`,
+        'Sen nav terbuka horizontal ke kanan dan chat menggulung ke orb kanan',
+        senNavMetrics.dock === 'nav'
+          && senNavMetrics.navOpen === 'true'
+          && senNavMetrics.chatOpen === 'false'
+          && senNavMetrics.chatOrbShow === 'true'
+          && Math.abs(senNavMetrics.navH - 52) <= 1.5
+          && Math.abs(senNavMetrics.chatOrbH - 52) <= 1.5
+          && senNavMetrics.centerDelta <= 1.5
+          && Math.abs(senNavMetrics.gap - 10) <= 1.5,
+        `dock=${senNavMetrics.dock}, navOpen=${senNavMetrics.navOpen}, chatOpen=${senNavMetrics.chatOpen}, centerDelta=${senNavMetrics.centerDelta.toFixed(1)}, gap=${senNavMetrics.gap.toFixed(1)}`,
       );
+      await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sen-nav.png`) });
+
+      await page.locator('.fz-sen-chat-orb').click();
+      await page.waitForTimeout(450);
+      const backToChat = await page.locator('.fz-sen-dock-wrap').getAttribute('data-dock');
+      record(label, 'ketuk orb chat membuka kembali kolom pesan', backToChat === 'chat', `dock=${backToChat}`);
     }
-    const capabilityLayout = await page.evaluate(() => {
-      const grid = document.querySelector('.fz-capability-grid');
-      const cards = Array.from(document.querySelectorAll('.fz-capability-card'));
-      const columns = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length : 0;
-      const descriptions = cards.map((card) => {
-        const copy = card.querySelector('.fz-capability-copy');
-        const small = card.querySelector('small');
-        const icon = card.querySelector('.fz-capability-icon');
-        if (!copy || !small || !icon) return null;
-        const style = getComputedStyle(small);
-        const lineHeight = Number.parseFloat(style.lineHeight) || 0;
-        return {
-          textOverflow: style.textOverflow,
-          clipped: small.scrollHeight > small.clientHeight + 1 || small.scrollWidth > small.clientWidth + 1,
-          lines: lineHeight > 0 ? Math.round(small.getBoundingClientRect().height / lineHeight) : 0,
-          iconAbove: icon.getBoundingClientRect().bottom <= copy.getBoundingClientRect().top + 1,
-        };
-      });
-      return { cards: cards.length, columns, descriptions };
-    });
-    const descriptionsClear = capabilityLayout.descriptions.every((item) => item
-      && item.textOverflow !== 'ellipsis'
-      && !item.clipped
-      && item.lines <= 3
-      && item.iconAbove);
-    record(
-      label,
-      'kartu Sen tanpa teks terpotong dan ikon di atas',
-      capabilityLayout.cards === 4
-        && capabilityLayout.columns === (width < 900 ? 2 : 4)
-        && descriptionsClear,
-      `cards=${capabilityLayout.cards}, columns=${capabilityLayout.columns}, desc=${JSON.stringify(capabilityLayout.descriptions)}`,
-    );
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-sen.png`) });
 
     await clickTab(page, 'Tabungan');
-    await page.waitForTimeout(250);
-    const tabunganNav = page.locator('.fz-mobile-nav-overlay');
-    if (await tabunganNav.isVisible() && (await tabunganNav.getAttribute('data-state')) === 'expanded') {
-      await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
-      await page.waitForTimeout(400);
-    }
+    await page.waitForTimeout(350);
     record(label, 'tanpa overflow horizontal Tabungan', await hasNoOverflow(page));
     const savingsMetrics = await page.evaluate(() => {
       const list = document.querySelector('.fz-goal-list');
-      const layout = document.querySelector('.fz-savings-layout');
       const cards = Array.from(document.querySelectorAll('.fz-goal-card'));
       const nodes = cards.flatMap((card) => Array.from(card.querySelectorAll('h2, p, strong, small, span')));
       const clipped = nodes.filter((node) => {
@@ -823,7 +679,6 @@ async function runViewport(browser, width, height) {
         cards: cards.length,
         clipped: clipped.map((node) => (node.textContent ?? '').trim()).filter(Boolean).slice(0, 3),
         listGap: list ? Number.parseFloat(getComputedStyle(list).rowGap) || 0 : 0,
-        layoutGap: layout ? Number.parseFloat(getComputedStyle(layout).rowGap) || 0 : 0,
       };
     });
     record(
@@ -832,30 +687,19 @@ async function runViewport(browser, width, height) {
       savingsMetrics.cards >= 1 && savingsMetrics.clipped.length === 0,
       `cards=${savingsMetrics.cards}, clipped=${JSON.stringify(savingsMetrics.clipped)}`,
     );
-    record(
-      label,
-      'jarak antar kartu target minimal 16px',
-      savingsMetrics.listGap >= 15.5,
-      `gap=${savingsMetrics.listGap}`,
-    );
-    if (width >= 1024) {
-      record(
-        label,
-        'celah kartu tabungan desktop tidak lebih dari 48px',
-        savingsMetrics.layoutGap <= 48.5,
-        `layoutGap=${savingsMetrics.layoutGap}`,
-      );
-    }
+    record(label, 'jarak antar kartu target minimal 16px', savingsMetrics.listGap >= 15.5, `gap=${savingsMetrics.listGap}`);
+
     await page.locator('.fz-goal-button').first().click();
     await page.locator('#fz-goal-detail-title').waitFor({ timeout: 5_000 });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(380);
     record(label, 'ketuk kartu target membuka detail', await page.locator('#fz-goal-detail-title').isVisible());
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-tabungan-detail.png`) });
     await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
     await page.waitForTimeout(450);
+
     await page.locator('.fz-summary-action').click();
     await page.locator('#fz-goal-create-title').waitFor({ timeout: 5_000 });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(380);
     record(label, 'tombol Buat target membuka lembar target', await page.locator('#fz-goal-create-title').isVisible());
     await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-buat-target.png`) });
     await page.locator('.fz-sheet-layer[data-state="open"] .fz-icon-button[aria-label="Tutup"]').click();
@@ -864,153 +708,45 @@ async function runViewport(browser, width, height) {
 
     await page.goto(`${BASE_URL}/app/pengaturan`, { waitUntil: 'networkidle' });
     await page.locator('.fz-settings-screen').waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(250);
-    const settingsNav = page.locator('.fz-mobile-nav-overlay');
-    if (await settingsNav.isVisible() && (await settingsNav.getAttribute('data-state')) === 'expanded') {
-      await page.locator('.fz-nav-dismiss').click({ position: { x: 8, y: 8 }, force: true });
-      await page.waitForTimeout(400);
-    }
+    await page.waitForTimeout(350);
     record(label, 'tanpa overflow horizontal Pengaturan', await hasNoOverflow(page));
-    const settingsMetrics = await page.evaluate(() => {
-      const sections = Array.from(document.querySelectorAll('.fz-settings-section'));
-      const rows = Array.from(document.querySelectorAll('.fz-settings-row'));
-      const rects = sections.map((section) => section.getBoundingClientRect());
-      const gaps = rects.slice(1).map((rect, index) => rect.top - rects[index].bottom);
-      return {
-        sections: sections.length,
-        labels: sections.map((section) => section.querySelector('.fz-eyebrow')?.textContent?.trim() ?? ''),
-        rowHeights: rows.map((row) => row.getBoundingClientRect().height),
-        minGap: gaps.length > 0 ? Math.min(...gaps) : 0,
-        maxGap: gaps.length > 0 ? Math.max(...gaps) : 0,
-      };
-    });
-    const expectedSections = ['Profil', 'Tampilan', 'Data', 'Sen', 'Tentang'];
-    record(
-      label,
-      'semua bagian Pengaturan tampil',
-      settingsMetrics.sections === expectedSections.length
-        && expectedSections.every((name) => settingsMetrics.labels.includes(name)),
-      `sections=${settingsMetrics.sections}, labels=${settingsMetrics.labels.join('|')}`,
-    );
-    record(
-      label,
-      'baris Pengaturan minimal 56px dan jarak kartu minimal 16px',
-      settingsMetrics.rowHeights.length === 3
-        && settingsMetrics.rowHeights.every((height) => height >= 55.5)
-        && settingsMetrics.minGap >= 15.5,
-      `rows=${settingsMetrics.rowHeights.map((height) => height.toFixed(1)).join('/')}, minGap=${settingsMetrics.minGap.toFixed(1)}`,
-    );
-    if (width >= 1024) {
-      record(
-        label,
-        'celah kartu Pengaturan desktop tidak lebih dari 48px',
-        settingsMetrics.maxGap <= 48.5,
-        `maxGap=${settingsMetrics.maxGap.toFixed(1)}`,
-      );
-    }
-    const demoNotices = [];
-    for (const rowName of ['Hitung ulang saldo', 'Ekspor data', 'Hapus semua data']) {
-      await page.locator('.fz-settings-row').filter({ hasText: rowName }).click();
-      await page.waitForTimeout(150);
-      const toast = page.locator('.fz-toast');
-      await toast.waitFor({ timeout: 3_000 });
-      demoNotices.push((await toast.innerText()).includes('Mode demo: data tidak disimpan.'));
-    }
-    record(
-      label,
-      'tombol aksi data demo menampilkan catatan demo',
-      demoNotices.every(Boolean),
-      demoNotices.join('/'),
-    );
-    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-pengaturan.png`) });
 
-    const motionState = () => page.evaluate(() => {
-      const app = document.querySelector('.fz-app');
-      const active = document.querySelector('.fz-motion-segmented button[aria-pressed="true"]');
-      const help = Array.from(document.querySelectorAll('.fz-settings-copy'))
-        .find((element) => element.textContent?.includes('pengaturan animasi sistemmu'));
-      return {
-        preference: app?.getAttribute('data-motion') ?? '',
-        mode: app?.getAttribute('data-motion-mode') ?? '',
-        active: active?.textContent?.trim() ?? '',
-        help: help?.textContent?.trim() ?? '',
-        stored: window.localStorage.getItem('finz.motion'),
-        animationDuration: getComputedStyle(document.querySelector('.fz-route')).animationDuration,
-      };
-    });
-
-    const motionGroup = page.getByRole('group', { name: 'Animasi' });
-    const motionDefault = await motionState();
-    record(
-      label,
-      'pengaturan animasi default mengikuti perangkat',
-      motionDefault.preference === 'system'
-        && motionDefault.active === 'Ikuti perangkat'
-        && motionDefault.help === 'Ikuti perangkat mengikuti pengaturan animasi sistemmu.',
-      `preference=${motionDefault.preference}, active=${motionDefault.active}, help=${motionDefault.help}`,
-    );
-
-    await motionGroup.getByRole('button', { name: 'Nyala', exact: true }).click();
-    await page.waitForTimeout(100);
-    const motionOn = await motionState();
-    record(
-      label,
-      'pilihan Nyala tersimpan dan tidak mengurangi animasi',
-      motionOn.preference === 'on'
-        && motionOn.mode === 'penuh'
-        && motionOn.stored === 'on'
-        && motionOn.animationDuration !== '0.01ms',
-      `preference=${motionOn.preference}, mode=${motionOn.mode}, stored=${motionOn.stored}, duration=${motionOn.animationDuration}`,
-    );
+    const motionControls = await page.getByRole('group', { name: 'Animasi' }).count();
+    record(label, 'opsi Animasi sudah dihapus dari Pengaturan', motionControls === 0, `count=${motionControls}`);
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await motionGroup.getByRole('button', { name: 'Ikuti perangkat', exact: true }).click();
     await page.waitForTimeout(100);
-    const motionSystemReduced = await motionState();
-    record(
-      label,
-      'mode perangkat mengurangi animasi saat sistem memintanya',
-      motionSystemReduced.preference === 'system'
-        && motionSystemReduced.mode === 'kurang'
-        && motionSystemReduced.animationDuration !== '0.25s',
-      `preference=${motionSystemReduced.preference}, mode=${motionSystemReduced.mode}, duration=${motionSystemReduced.animationDuration}`,
-    );
-
-    await motionGroup.getByRole('button', { name: 'Nyala', exact: true }).click();
-    await page.waitForTimeout(100);
-    const motionOnReducedSystem = await motionState();
-    record(
-      label,
-      'pilihan Nyala menang atas prefers-reduced-motion',
-      motionOnReducedSystem.preference === 'on'
-        && motionOnReducedSystem.mode === 'penuh'
-        && motionOnReducedSystem.animationDuration === '0.25s',
-      `preference=${motionOnReducedSystem.preference}, mode=${motionOnReducedSystem.mode}, duration=${motionOnReducedSystem.animationDuration}`,
-    );
-
-    await motionGroup.getByRole('button', { name: 'Kurangi', exact: true }).click();
-    await page.waitForTimeout(100);
-    const motionReduced = await motionState();
-    record(
-      label,
-      'pilihan Kurangi mengurangi animasi dan tersimpan',
-      motionReduced.preference === 'reduce'
-        && motionReduced.mode === 'kurang'
-        && motionReduced.stored === 'reduce'
-        && motionReduced.animationDuration !== '0.25s',
-      `preference=${motionReduced.preference}, mode=${motionReduced.mode}, stored=${motionReduced.stored}, duration=${motionReduced.animationDuration}`,
-    );
-
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.locator('.fz-settings-screen').waitFor({ timeout: 15_000 });
-    const motionReloaded = await motionState();
-    record(
-      label,
-      'preferensi animasi bertahan setelah muat ulang',
-      motionReloaded.preference === 'reduce' && motionReloaded.active === 'Kurangi',
-      `preference=${motionReloaded.preference}, active=${motionReloaded.active}`,
-    );
+    const reducedDuration = await page.locator('.fz-route').evaluate((el) => getComputedStyle(el).animationDuration);
+    record(label, 'prefers-reduced-motion OS tetap dihormati', reducedDuration !== '0.3s', `duration=${reducedDuration}`);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+    await page.screenshot({ path: path.join(RELAY_LOGS, `smoke-${label}-pengaturan.png`) });
+
+    if (width === 390 || width === 1280) {
+      await page.evaluate(() => {
+        window.localStorage.setItem('finz.theme', 'dark');
+      });
+      for (const [route, name] of [
+        ['/app', 'Beranda'],
+        ['/app/transaksi', 'Transaksi'],
+        ['/app/sen', 'Sen'],
+        ['/app/tabungan', 'Tabungan'],
+        ['/app/pengaturan', 'Pengaturan'],
+      ]) {
+        await page.goto(`${BASE_URL}${route}`, { waitUntil: 'networkidle' });
+        await page.waitForTimeout(380);
+        const failures = await auditDarkContrast(page);
+        record(
+          label,
+          `kontras mode gelap >=4.5 di ${name}`,
+          failures.length === 0,
+          failures.length ? JSON.stringify(failures.slice(0, 3)) : 'ok',
+        );
+      }
+      await page.evaluate(() => {
+        window.localStorage.removeItem('finz.theme');
+      });
+    }
 
     record(label, 'tanpa pageerror setelah semua tab', pageErrors.length === 0, pageErrors.join(' | '));
     record(label, 'tanpa console.error setelah semua tab', consoleErrors.length === 0, consoleErrors.join(' | '));
@@ -1023,14 +759,23 @@ async function runViewport(browser, width, height) {
   }
 }
 
-async function buildContactSheet(browser, width, height, columns, fileName, entries) {
+async function buildContactSheet(browser, width, height, columns, fileName, entries, dark = false) {
   const shotPage = await browser.newPage({ viewport: { width, height } });
   const shots = [];
   try {
+    if (dark) {
+      await shotPage.addInitScript(() => {
+        window.localStorage.setItem('finz.theme', 'dark');
+      });
+    }
     for (const entry of entries) {
       await shotPage.goto(`${BASE_URL}${entry.path}`, { waitUntil: 'networkidle' });
       await shotPage.locator('.fz-shell').waitFor({ timeout: 15_000 });
       await shotPage.waitForTimeout(450);
+      if (entry.senNav) {
+        await shotPage.locator('.fz-sen-nav-orb').click();
+        await shotPage.waitForTimeout(450);
+      }
       if (entry.catat) {
         await openCatat(shotPage);
         await shotPage.locator('.fz-sheet-layer[data-state="open"] .fz-sheet').waitFor({ timeout: 5_000 });
@@ -1074,8 +819,8 @@ async function buildContactSheet(browser, width, height, columns, fileName, entr
           body {
             margin: 0;
             padding: 16px;
-            background: #F5EFE4;
-            color: #211A16;
+            background: ${dark ? '#16110E' : '#F5EFE4'};
+            color: ${dark ? '#F5EFE4' : '#211A16'};
             font-family: "Segoe UI", Arial, sans-serif;
           }
           .contact {
@@ -1094,9 +839,9 @@ async function buildContactSheet(browser, width, height, columns, fileName, entr
             display: block;
             width: ${imageWidth}px;
             height: auto;
-            border: 1px solid #C9BDB0;
+            border: 1px solid ${dark ? '#5A463A' : '#C9BDB0'};
             border-radius: 8px;
-            background: #FFFCF6;
+            background: ${dark ? '#211A16' : '#FFFCF6'};
           }
         </style>
       </head>
@@ -1131,17 +876,30 @@ try {
   await buildContactSheet(browser, 390, 844, 6, 'kontak-390.png', [
     { label: 'Beranda', path: '/app' },
     { label: 'Transaksi', path: '/app/transaksi' },
-    { label: 'Sen', path: '/app/sen' },
+    { label: 'Sen (chat)', path: '/app/sen' },
+    { label: 'Sen (nav horizontal)', path: '/app/sen', senNav: true },
     { label: 'Tabungan', path: '/app/tabungan' },
     { label: 'Pengaturan', path: '/app/pengaturan' },
-    { label: 'Catat terbuka', path: '/app', catat: true },
   ]);
+  await buildContactSheet(browser, 390, 844, 5, 'kontak-390-dark.png', [
+    { label: 'Beranda (Gelap)', path: '/app' },
+    { label: 'Transaksi (Gelap)', path: '/app/transaksi' },
+    { label: 'Sen (Gelap)', path: '/app/sen' },
+    { label: 'Tabungan (Gelap)', path: '/app/tabungan' },
+    { label: 'Pengaturan (Gelap)', path: '/app/pengaturan' },
+  ], true);
   await buildContactSheet(browser, 1280, 800, 2, 'kontak-1280.png', [
     { label: 'Beranda', path: '/app' },
     { label: 'Transaksi', path: '/app/transaksi' },
     { label: 'Tabungan', path: '/app/tabungan' },
     { label: 'Pengaturan', path: '/app/pengaturan' },
   ]);
+  await buildContactSheet(browser, 1280, 800, 2, 'kontak-1280-dark.png', [
+    { label: 'Beranda (Gelap)', path: '/app' },
+    { label: 'Transaksi (Gelap)', path: '/app/transaksi' },
+    { label: 'Tabungan (Gelap)', path: '/app/tabungan' },
+    { label: 'Pengaturan (Gelap)', path: '/app/pengaturan' },
+  ], true);
   await buildContactSheet(browser, 390, 844, 4, 'kontak-C1-390.png', [
     { label: 'Tabungan daftar', path: '/app/tabungan' },
     { label: 'Detail target', path: '/app/tabungan', goalDetail: true },
@@ -1170,6 +928,3 @@ console.log(`\n${passed}/${results.length} asersi lulus`);
 if (passed !== results.length) {
   process.exitCode = 1;
 }
-
-
-

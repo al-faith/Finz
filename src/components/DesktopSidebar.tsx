@@ -1,5 +1,5 @@
 import type { AppRoute } from '../app/router';
-import type { FinanceRepositoryMode } from '../data/repository';
+import type { AccountInfo, FinanceRepositoryMode } from '../data/repository';
 import { Icon, type IconName } from './Icon';
 import { Avatar } from './ui';
 import { Row, Stack } from './layout';
@@ -16,6 +16,7 @@ export function DesktopSidebar({
   displayName,
   initials,
   mode,
+  account,
   onNavigate,
   onCatat,
   onOpenSettings,
@@ -24,6 +25,7 @@ export function DesktopSidebar({
   displayName: string;
   initials: string;
   mode: FinanceRepositoryMode;
+  account?: AccountInfo;
   onNavigate: (route: AppRoute) => void;
   onCatat: () => void;
   onOpenSettings: () => void;
@@ -58,13 +60,22 @@ export function DesktopSidebar({
       </button>
 
       <Stack className="fz-sidebar-foot" gap={3}>
-        <button className="fz-profile-button" type="button" onClick={onOpenSettings}>
+        <button
+          className="fz-profile-button"
+          type="button"
+          aria-current={active === 'settings' ? 'page' : undefined}
+          onClick={onOpenSettings}
+        >
           <Avatar>{initials}</Avatar>
-          <Stack gap={1}><strong>{displayName}</strong><small>Buka Pengaturan</small></Stack>
-          <Icon name="chevron-right" size={16} />
+          <Stack gap={1}><strong>{displayName}</strong><small>Pengaturan</small></Stack>
+          <Icon name="settings" size={18} />
         </button>
         <p className="fz-sidebar-note">
-          {mode === 'demo' ? 'Mode demo: data tidak disimpan.' : 'Akun tamu: data tersimpan di akun ini.'}
+          {mode === 'demo'
+            ? 'Mode demo: data tidak disimpan.'
+            : account && !account.isAnonymous
+              ? `Terhubung: ${account.email ?? 'Akun Google'}`
+              : 'Akun tamu: tautkan Google di Pengaturan agar data aman.'}
         </p>
       </Stack>
     </Stack>

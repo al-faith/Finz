@@ -161,12 +161,12 @@ export function calculateSavingsGoal(goal: SavingsGoal, today: string): SavingsG
 
   const projectedMonths = Math.ceil(remaining / goal.monthlyHabit);
   const projectedDate = addMonths(today, projectedMonths);
-  const lateMonths = Math.max(0, projectedMonths - monthsRemaining);
+  const lateMonths = goal.deadline ? Math.max(0, projectedMonths - monthsRemaining) : 0;
 
   let status: SavingsStatus = 'Di jalur';
-  if (lateMonths > 0 && lateMonths <= LATE_TOLERANCE_MONTHS) {
+  if (goal.deadline && lateMonths > 0 && lateMonths <= LATE_TOLERANCE_MONTHS) {
     status = 'Agak terlambat';
-  } else if (lateMonths > LATE_TOLERANCE_MONTHS) {
+  } else if (goal.deadline && lateMonths > LATE_TOLERANCE_MONTHS) {
     status = 'Terlambat';
   }
 

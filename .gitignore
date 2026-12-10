@@ -11,3 +11,7 @@ firestore-debug.log
 ui-debug.log
 firebase-debug.log
 dist-smoke/
+.dev.vars
+worker/.dev.vars
+.wrangler/
+worker/.wrangler/

@@ -1,6 +1,6 @@
 import type { FinanceSnapshot } from '../data/repository';
 import { periodSummary } from '../data/v2/money.ts';
-import { amountFontClass, getGreeting, getInitials, formatMoney, formatMonthYear } from '../design/format';
+import { amountFontClass, getGreeting, formatMoney, formatMonthYear } from '../design/format';
 import { summarizeSavings } from '../domain/savings';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
@@ -11,16 +11,20 @@ import type { AppRoute } from '../app/router';
 
 export function HomeScreen({
   data,
+  monthTruncated = false,
   onNavigate,
   onCatat,
   onSettings,
   onAddWallet,
+  onManageWallets,
 }: {
   data: FinanceSnapshot;
+  monthTruncated?: boolean;
   onNavigate: (route: AppRoute) => void;
   onCatat: () => void;
   onSettings: () => void;
   onAddWallet: () => void;
+  onManageWallets: () => void;
 }) {
   const newAccount = data.wallets.length === 0 && data.transactions.length === 0;
   if (newAccount) {
@@ -37,7 +41,6 @@ export function HomeScreen({
         <PageHeader
           eyebrow="Akun baru"
           title="Mulai dari satu langkah kecil."
-          initials={getInitials(data.profile.displayName)}
           onOpenSettings={onSettings}
         />
 
@@ -83,7 +86,7 @@ export function HomeScreen({
     );
   }
 
-  const { income, expense, cashFlow } = periodSummary(data.transactions, false, data.today);
+  const { income, expense, cashFlow, complete } = periodSummary(data.transactions, monthTruncated, data.today);
   const balance = data.wallets.reduce((total, wallet) => total + wallet.balance, 0);
   const balanceIncomeText = formatMoney(income);
   const balanceExpenseText = formatMoney(expense);
@@ -94,7 +97,6 @@ export function HomeScreen({
   const budget = data.budgets[0];
   const budgetProgress = budget ? Math.min(100, Math.round((budget.spent / budget.limit) * 100)) : 0;
   const recent = data.transactions.slice(0, 4);
-  const initials = getInitials(data.profile.displayName);
 
   return (
     <Stack className="fz-screen fz-home">
@@ -102,7 +104,6 @@ export function HomeScreen({
         eyebrow={getGreeting()}
         title={`Halo, ${data.profile.displayName}.`}
         description="Ini ringkasan keuanganmu hari ini."
-        initials={initials}
         onOpenSettings={onSettings}
       />
 
@@ -111,7 +112,9 @@ export function HomeScreen({
           <Stack as="section" className="fz-balance-card fz-number-card fz-home-balance" gap={2}>
             <Row className="fz-card-top">
               <span className="fz-card-label">Saldo tersedia</span>
-              <span className="fz-card-meta">{data.wallets.length} dompet</span>
+              <button className="fz-wallet-pill-button" type="button" onClick={onManageWallets}>
+                <Icon name="wallet" size={14} /> {data.wallets.length} dompet
+              </button>
             </Row>
             <Row className="fz-card-figure" align="baseline" gap={2}>
               <p className="fz-card-amount">{formatMoney(balance)}</p>
@@ -229,6 +232,11 @@ export function HomeScreen({
                 <span>Selisih</span>
                 <strong>{formatMoney(cashFlow)}</strong>
               </Row>
+              {!complete && (
+                <p className="fz-form-notice">
+                  Bulan ini punya lebih dari 1.000 transaksi; sebagian angka belum lengkap.
+                </p>
+              )}
             </Stack>
           </Stack>
         </Stack>

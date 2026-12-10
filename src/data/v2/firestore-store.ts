@@ -8,6 +8,8 @@ import {
   limit,
   orderBy,
   query,
+  setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -34,6 +36,8 @@ import {
   type WalletDelta,
 } from './money.ts';
 import type {
+  AiActionLogInput,
+  ChatMessageRecord,
   ExportData,
   WipeOptions,
   WipeProgress,
@@ -178,10 +182,15 @@ export interface FinzDataStore {
 
   listWallets(userId: string): Promise<Wallet[]>;
   createWallet(userId: string, input: NewWallet): Promise<Wallet>;
+  updateWallet(userId: string, id: string, patch: { name: string }): Promise<Wallet>;
   deleteWallet(userId: string, id: string): Promise<void>;
 
   listCategories(userId: string): Promise<Category[]>;
+  createCategory(userId: string, input: { name: string; type: Category['type'] }): Promise<Category>;
+  deleteCategory(userId: string, id: string): Promise<void>;
   listBudgets(userId: string): Promise<Budget[]>;
+  upsertBudget(userId: string, input: { categoryId: string; monthlyLimit: number }): Promise<Budget>;
+  deleteBudget(userId: string, id: string): Promise<void>;
   listGoals(userId: string): Promise<Goal[]>;
   updateGoal(userId: string, id: string, patch: Partial<NewGoal>): Promise<Goal>;
   deleteGoal(userId: string, id: string): Promise<void>;
@@ -200,6 +209,10 @@ export interface FinzDataStore {
   withdrawFromGoal(userId: string, goalId: string, toWalletId: string, amount: number, date?: string): Promise<Transaction>;
 
   recomputeBalances(userId: string): Promise<number>;
+  createAiActionLog(userId: string, input: AiActionLogInput): Promise<string>;
+  listChatLogs(userId: string, maxItems?: number): Promise<ChatMessageRecord[]>;
+  createChatLog(userId: string, input: Omit<ChatMessageRecord, 'id' | 'createdAt'>): Promise<ChatMessageRecord>;
+  clearChatLogs(userId: string): Promise<void>;
   exportAll(userId: string): Promise<ExportData>;
   wipeAllData(userId: string, options?: WipeOptions): Promise<WipeResult>;
 }
@@ -350,6 +363,30 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     return wallet;
   }
 
+  async updateWallet(userId: string, id: string, patch: { name: string }): Promise<Wallet> {
+    const name = patch.name.trim();
+    if (name.length < 1 || name.length > 80) {
+      throw new Error('Nama dompet harus 1 sampai 80 karakter.');
+    }
+    const reference = this.document(userId, COLLECTIONS.wallets, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) throw new Error('Dompet tidak ditemukan.');
+    const existing = documentData<Wallet>(snapshot);
+    if (existing.deletedAt != null) throw new Error('Dompet sudah dihapus.');
+    const timestamp = nowIso();
+    await updateDoc(reference, {
+      name,
+      version: increment(1),
+      updatedAt: timestamp,
+    });
+    return {
+      ...existing,
+      name,
+      version: existing.version + 1,
+      updatedAt: timestamp,
+    };
+  }
+
   async deleteWallet(userId: string, id: string): Promise<void> {
     const reference = this.document(userId, COLLECTIONS.wallets, id);
     const snapshot = await getDoc(reference);
@@ -366,8 +403,93 @@ export class FirestoreFinzDataStore implements FinzDataStore {
     return this.listActive<Category>(userId, COLLECTIONS.categories);
   }
 
+  async createCategory(userId: string, input: { name: string; type: Category['type'] }): Promise<Category> {
+    const name = input.name.trim();
+    if (name.length < 1 || name.length > 80) {
+      throw new Error('Nama kategori harus 1 sampai 80 karakter.');
+    }
+    const timestamp = nowIso();
+    const reference = doc(this.collection(userId, COLLECTIONS.categories));
+    const category: Category = {
+      id: reference.id,
+      name,
+      type: input.type,
+      icon: input.type === 'income' ? 'arrow-down' : 'receipt',
+      color: input.type === 'income' ? '#2C4A7A' : '#B4432B',
+      isDefault: false,
+      archived: false,
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    await setDoc(reference, withoutId(category));
+    return category;
+  }
+
+  async deleteCategory(userId: string, id: string): Promise<void> {
+    if (id === OPENING_BALANCE_CATEGORY_ID) {
+      throw new Error('Kategori sistem tidak bisa dihapus.');
+    }
+    const reference = this.document(userId, COLLECTIONS.categories, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const category = documentData<Category>(snapshot);
+    if (category.deletedAt != null) return;
+    const timestamp = nowIso();
+    await updateDoc(reference, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
+  }
+
   listBudgets(userId: string): Promise<Budget[]> {
     return this.listActive<Budget>(userId, COLLECTIONS.budgets);
+  }
+
+  async upsertBudget(
+    userId: string,
+    input: { categoryId: string; monthlyLimit: number },
+  ): Promise<Budget> {
+    if (!isPositiveInteger(input.monthlyLimit)) {
+      throw new Error('Batas anggaran harus bilangan bulat lebih dari nol.');
+    }
+    const active = await this.listBudgets(userId);
+    const existing = active.find((item) => item.categoryId === input.categoryId);
+    const timestamp = nowIso();
+    if (existing) {
+      const reference = this.document(userId, COLLECTIONS.budgets, existing.id);
+      await updateDoc(reference, {
+        monthlyLimit: input.monthlyLimit,
+        version: increment(1),
+        updatedAt: timestamp,
+      });
+      return {
+        ...existing,
+        monthlyLimit: input.monthlyLimit,
+        version: existing.version + 1,
+        updatedAt: timestamp,
+      };
+    }
+    const reference = doc(this.collection(userId, COLLECTIONS.budgets));
+    const budget: Budget = {
+      id: reference.id,
+      categoryId: input.categoryId,
+      monthlyLimit: input.monthlyLimit,
+      deletedAt: null,
+      version: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    await setDoc(reference, withoutId(budget));
+    return budget;
+  }
+
+  async deleteBudget(userId: string, id: string): Promise<void> {
+    const reference = this.document(userId, COLLECTIONS.budgets, id);
+    const snapshot = await getDoc(reference);
+    if (!snapshot.exists()) return;
+    const budget = documentData<Budget>(snapshot);
+    if (budget.deletedAt != null) return;
+    const timestamp = nowIso();
+    await updateDoc(reference, { deletedAt: timestamp, version: increment(1), updatedAt: timestamp });
   }
 
   listGoals(userId: string): Promise<Goal[]> {
@@ -680,6 +802,58 @@ export class FirestoreFinzDataStore implements FinzDataStore {
 
     if (adjusted > 0) await batch.commit();
     return adjusted;
+  }
+
+  async createAiActionLog(userId: string, input: AiActionLogInput): Promise<string> {
+    const timestamp = nowIso();
+    const expiresAt = Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const reference = doc(this.collection(userId, COLLECTIONS.aiActionLog));
+    await setDoc(reference, {
+      entity: input.entity,
+      operation: input.operation,
+      summary: input.summary.trim().slice(0, 500) || 'Aksi Sen',
+      before: input.before,
+      after: input.after,
+      kind: input.kind,
+      originActionId: input.originActionId ?? null,
+      createdAt: timestamp,
+      expiresAt,
+    });
+    return reference.id;
+  }
+
+  async listChatLogs(userId: string, maxItems = 40): Promise<ChatMessageRecord[]> {
+    const snapshot = await getDocs(
+      query(
+        this.collection(userId, COLLECTIONS.chatLogs),
+        orderBy('createdAt', 'desc'),
+        limit(maxItems),
+      ),
+    );
+    return snapshot.docs
+      .map((item) => documentData<ChatMessageRecord>(item))
+      .reverse();
+  }
+
+  async createChatLog(
+    userId: string,
+    input: Omit<ChatMessageRecord, 'id' | 'createdAt'>,
+  ): Promise<ChatMessageRecord> {
+    const timestamp = nowIso();
+    const reference = doc(this.collection(userId, COLLECTIONS.chatLogs));
+    const payload = {
+      sender: input.sender,
+      messageText: input.messageText.trim().slice(0, 8000) || ' ',
+      attachedWidgetType: input.attachedWidgetType,
+      widgetPayload: input.widgetPayload ?? null,
+      createdAt: timestamp,
+    };
+    await setDoc(reference, payload);
+    return { id: reference.id, ...payload };
+  }
+
+  async clearChatLogs(userId: string): Promise<void> {
+    await this.hardDeleteAll(userId, COLLECTIONS.chatLogs, MAX_WIPE_BATCH);
   }
 
   async exportAll(userId: string): Promise<ExportData> {

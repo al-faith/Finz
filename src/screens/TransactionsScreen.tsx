@@ -13,7 +13,7 @@ import {
   type ThriftStatus,
 } from '../domain/history';
 import { ID_MONTHS, shiftDate, shiftMonth } from '../design/dates';
-import { amountFontClass, formatMoney, getInitials } from '../design/format';
+import { amountFontClass, formatMoney } from '../design/format';
 import { PageHeader } from '../components/PageHeader';
 import { TransactionRow } from '../components/TransactionRow';
 import { TransactionDetailSheet } from '../components/TransactionDetailSheet';
@@ -128,8 +128,23 @@ export function TransactionsScreen({
   const [activeBucketKey, setActiveBucketKey] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [range, setRange] = useState<{ from: string; to: string; entry: MonthTransactions } | null>(null);
-  const [rangeStatus, setRangeStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [range, setRange] = useState<{ from: string; to: string; entry: MonthTransactions } | null>(() => {
+    const initial = resolvePeriod('bulan', {
+      month: currentMonth,
+      year: currentYear,
+      from: shiftDate(today, -29),
+      to: today,
+    }, today);
+    return {
+      from: initial.from,
+      to: initial.to,
+      entry: {
+        items: data.transactions.filter((item) => item.date >= initial.from && item.date <= initial.to),
+        truncated: false,
+      },
+    };
+  });
+  const [rangeStatus, setRangeStatus] = useState<'loading' | 'ready' | 'error'>('ready');
   const [previous, setPrevious] = useState<{ month: string; entry: MonthTransactions } | null>(null);
   const [previousFailed, setPreviousFailed] = useState(false);
 
@@ -327,7 +342,6 @@ export function TransactionsScreen({
         eyebrow="Riwayat"
         title="Transaksi"
         description="Riwayat dan analisis periode"
-        initials={getInitials(data.profile.displayName)}
         onOpenSettings={onSettings}
       />
 
@@ -469,7 +483,7 @@ export function TransactionsScreen({
             <Stack gap={1}>
               <h2 className="fz-card-title">Pemasukan dan pengeluaran</h2>
               <p className="fz-card-meta">
-                {period.label} · per {unitLabel}. {period.mode === 'bulan' ? 'Ketuk batang untuk memilih bulan.' : 'Ketuk batang untuk melihat rincian.'}
+                {period.label} · per {unitLabel}. {period.mode === 'bulan' ? 'Ringkasan harian bulan ini.' : 'Ketuk batang untuk melihat rincian.'}
               </p>
             </Stack>
             <PeriodBars data={buckets} granularity={period.granularity} onSelect={selectBucket} />

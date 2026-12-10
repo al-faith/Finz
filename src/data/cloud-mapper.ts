@@ -13,6 +13,7 @@ import type {
 export interface CloudSnapshotProfile {
   id: string;
   displayName: string | null;
+  aiConsentAt?: string | null;
 }
 
 export interface CloudSnapshotInput {
@@ -115,6 +116,7 @@ export function buildSnapshot(input: CloudSnapshotInput): CloudSnapshotResult {
       profile: {
         id: input.profile.id,
         displayName: input.profile.displayName ?? 'Sahabat',
+        ...(input.profile.aiConsentAt !== undefined ? { aiConsentAt: input.profile.aiConsentAt } : {}),
       },
       wallets,
       categories,
