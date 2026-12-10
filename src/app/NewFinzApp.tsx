@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { hasFirebaseConfig, type RuntimeEnv } from '../config/env';
 import { createFinanceRepository } from '../data/create-repository';
+import { loadCachedSnapshot } from '../data/snapshot-cache';
 import type {
   CreateTransactionInput,
   CreateWalletInput,
@@ -28,6 +30,7 @@ import { useAppRoute } from './useAppRoute';
 import { useFinanceSnapshot } from './useFinanceSnapshot';
 import { getInitials } from '../design/format';
 import { slideDirection } from './route-motion';
+import { syncThemeChrome } from './theme-chrome';
 import {
   loadThemePreference,
   resolveTheme,
@@ -58,7 +61,7 @@ function LoadingScreen({
     >
       <img
         className="fz-loading-logo"
-        src="/icons/finz-192.png?v=2"
+        src="/icons/finz-192.png?v=3"
         alt="Finz"
         width={68}
         height={68}
@@ -174,16 +177,24 @@ export default function NewFinzApp() {
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
   );
   const theme = resolveTheme(themePreference, systemDark);
+  const [cached] = useState(() => {
+    const env = (import.meta as unknown as { env?: RuntimeEnv }).env ?? {};
+    return hasFirebaseConfig(env) ? loadCachedSnapshot() : null;
+  });
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [loadingVisible, setLoadingVisible] = useState(false);
-  const loading = !repositoryError && (!repository || snapshot.status === 'loading');
+  const loading = !repositoryError && !cached && (!repository || snapshot.status === 'loading');
+
+  useLayoutEffect(() => {
+    syncThemeChrome(theme);
+  }, [theme]);
 
   useEffect(() => {
     if (!loading) {
       setLoadingVisible(false);
       return;
     }
-    const timer = window.setTimeout(() => setLoadingVisible(true), 200);
+    const timer = window.setTimeout(() => setLoadingVisible(true), 450);
     return () => window.clearTimeout(timer);
   }, [loading]);
 
@@ -418,11 +429,6 @@ export default function NewFinzApp() {
     return <LoadingScreen message={repositoryError} theme={theme} enter={false} />;
   }
 
-  if (snapshot.status === 'loading') {
-    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} data-motion="system" aria-busy="true" />;
-    return <LoadingScreen message="Memuat data..." theme={theme} enter />;
-  }
-
   if (snapshot.status === 'error') {
     return <LoadingScreen message={snapshot.message} theme={theme} enter={false} />;
   }
@@ -431,8 +437,15 @@ export default function NewFinzApp() {
     return <WipePendingScreen theme={theme} onContinue={wipeAllData} />;
   }
 
-  const data = snapshot.data;
-  const mode = repository?.mode ?? 'demo';
+  if (snapshot.status === 'loading' && !cached) {
+    if (!loadingVisible) return <div className="fz-app fz-loading-blank" data-theme={theme} data-motion="system" aria-busy="true" />;
+    return <LoadingScreen message="Memuat data..." theme={theme} enter />;
+  }
+
+  const data = snapshot.status === 'ready' ? snapshot.data : cached!.data;
+  const activeMonthTruncated = snapshot.status === 'ready' ? snapshot.monthTruncated : cached!.monthTruncated;
+  const activePendingWrites = snapshot.status === 'ready' ? snapshot.pendingWrites : false;
+  const mode = repository?.mode ?? (cached ? 'cloud' : 'demo');
   const initials = getInitials(data.profile.displayName);
   const openSettings = () => navigate('settings');
 
@@ -459,7 +472,7 @@ export default function NewFinzApp() {
             {route === 'home' && (
               <HomeScreen
                 data={data}
-                monthTruncated={snapshot.monthTruncated}
+                monthTruncated={activeMonthTruncated}
                 onNavigate={navigate}
                 onCatat={() => setCatatOpen(true)}
                 onSettings={openSettings}
@@ -533,7 +546,7 @@ export default function NewFinzApp() {
         />
       )}
 
-      {snapshot.pendingWrites && (
+      {activePendingWrites && (
         <div className="fz-pending-indicator" role="status">Menunggu koneksi</div>
       )}
 

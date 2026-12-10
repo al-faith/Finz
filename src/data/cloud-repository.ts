@@ -18,6 +18,7 @@ import {
 import type { Auth } from 'firebase/auth';
 import { localDateString, monthKey } from '../design/dates.ts';
 import { monthsInRange } from '../domain/history.ts';
+import { clearCachedSnapshot, saveCachedSnapshot } from './snapshot-cache.ts';
 import { buildSnapshot, toSnapshotTransaction } from './cloud-mapper.ts';
 import type {
   AccountInfo,
@@ -233,6 +234,7 @@ export class CloudRepository implements FinanceRepository {
         createFirestoreFinzDataStore(this.database).wipeAllData(this.uid, options),
       ).then((res) => {
         this.monthCache.clear();
+        clearCachedSnapshot();
         return res;
       }),
       ...(this.auth ? {
@@ -253,10 +255,12 @@ export class CloudRepository implements FinanceRepository {
         },
         signInWithGoogle: async (usePendingCredential = false) => {
           const { signInWithGoogleAccount } = await import('../auth/google-auth.ts');
+          clearCachedSnapshot();
           await signInWithGoogleAccount(this.auth!, usePendingCredential);
         },
         signOutAccount: async () => {
           const { signOutCurrentAccount } = await import('../auth/google-auth.ts');
+          clearCachedSnapshot();
           await signOutCurrentAccount(this.auth!);
         },
       } : {}),
@@ -448,6 +452,7 @@ export class CloudRepository implements FinanceRepository {
 
       if (cachedProfile) {
         if (cachedProfile.deletionRequestedAt != null) {
+          clearCachedSnapshot();
           this.emit({ status: 'wipe-pending' });
           return;
         }
@@ -460,6 +465,7 @@ export class CloudRepository implements FinanceRepository {
       if (runId !== this.runId) return;
 
       if (bootstrap.kind === 'wipe-pending') {
+        clearCachedSnapshot();
         this.emit({ status: 'wipe-pending' });
         return;
       }
@@ -534,6 +540,7 @@ export class CloudRepository implements FinanceRepository {
       monthTransactions: this.transactions,
       truncated: this.monthTruncated,
     });
+    saveCachedSnapshot(this.uid, result.snapshot, result.monthTruncated);
     this.emit({
       status: 'ready',
       data: result.snapshot,
@@ -577,6 +584,7 @@ export class CloudRepository implements FinanceRepository {
           }
           const nextProfile = (snapshot as DocumentSnapshot).data() as Profile;
           if (nextProfile.deletionRequestedAt != null) {
+            clearCachedSnapshot();
             this.teardownListeners();
             this.emit({ status: 'wipe-pending' });
             return;

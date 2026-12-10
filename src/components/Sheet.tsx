@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { popSheetChrome, pushSheetChrome } from '../app/theme-chrome';
 
 export type SheetClose = (after?: () => void) => void;
 
@@ -45,12 +46,20 @@ export function Sheet({
   const closingRef = useRef(false);
   const finishedRef = useRef(false);
   const fallbackRef = useRef<number | null>(null);
+  const chromePushedRef = useRef(false);
 
   closeRef.current = onClose;
+
+  const releaseChrome = useCallback(() => {
+    if (!chromePushedRef.current) return;
+    chromePushedRef.current = false;
+    popSheetChrome();
+  }, []);
 
   const finish = useCallback(() => {
     if (!closingRef.current || finishedRef.current) return;
     finishedRef.current = true;
+    releaseChrome();
     if (fallbackRef.current) window.clearTimeout(fallbackRef.current);
     const after = afterRef.current;
     afterRef.current = null;
@@ -59,20 +68,26 @@ export function Sheet({
     } finally {
       closeRef.current();
     }
-  }, []);
+  }, [releaseChrome]);
 
   const close = useCallback<SheetClose>((after) => {
     if (closingRef.current) return;
     closingRef.current = true;
     afterRef.current = after ?? null;
+    releaseChrome();
     setPhase('closed');
     fallbackRef.current = window.setTimeout(finish, CLOSE_FALLBACK_MS);
-  }, [finish]);
+  }, [finish, releaseChrome]);
 
   useEffect(() => {
+    chromePushedRef.current = true;
+    pushSheetChrome();
     const frame = window.requestAnimationFrame(() => setPhase('open'));
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      releaseChrome();
+    };
+  }, [releaseChrome]);
 
   useEffect(() => {
     openerRef.current = document.activeElement;

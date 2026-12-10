@@ -1,11 +1,11 @@
-const CACHE_NAME = 'finz-shell-v6';
+const CACHE_NAME = 'finz-shell-v7';
 const APP_SHELL = [
   '/',
-  '/manifest.webmanifest?v=2',
-  '/icons/finz-icon.svg?v=2',
-  '/icons/finz-192.png?v=2',
-  '/icons/finz-512.png?v=2',
-  '/icons/finz-maskable-512.png?v=2',
+  '/manifest.webmanifest?v=3',
+  '/icons/finz-icon.svg?v=3',
+  '/icons/finz-192.png?v=3',
+  '/icons/finz-512.png?v=3',
+  '/icons/finz-maskable-512.png?v=3',
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,7 +27,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first for Vite hashed immutable bundles & versioned icons for instant cold start.
+  // Cache-first for Vite hashed immutable bundles & versioned icons (0ms cold start).
   if (url.pathname.startsWith('/assets/') || (url.pathname.startsWith('/icons/') && url.search.includes('v='))) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
@@ -44,6 +44,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Stale-while-revalidate for app navigation & manifest so Android drops the splash screen instantly.
+  if (event.request.mode === 'navigate' || url.pathname === '/manifest.webmanifest') {
+    const cacheKey = event.request.mode === 'navigate' ? '/' : event.request;
+    event.respondWith(
+      caches.match(cacheKey).then((cached) => {
+        const networkFetch = fetch(event.request)
+          .then((response) => {
+            if (response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy)).catch(() => undefined);
+            }
+            return response;
+          })
+          .catch(() => cached ?? Response.error());
+
+        return cached ?? networkFetch;
+      }),
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((response) => {
@@ -53,14 +74,6 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(async () => {
-        const cached = await caches.match(event.request);
-        if (cached) return cached;
-        if (event.request.mode === 'navigate') {
-          const shell = await caches.match('/');
-          if (shell) return shell;
-        }
-        return Response.error();
-      }),
+      .catch(async () => (await caches.match(event.request)) ?? Response.error()),
   );
 });
