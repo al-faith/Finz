@@ -11,6 +11,7 @@ import {
 } from '../src/ai/sen-tools.ts';
 import { DEMO_SNAPSHOT } from '../src/data/demo-data.ts';
 import { compactContext, responseFromGemini } from '../worker/src/index.js';
+import { handleSenRequest } from '../vercel-ai/api/sen.js';
 
 test('buildFinancialContext menghitung angka deterministik dan mengecualikan saldo awal', () => {
   const ctx = buildFinancialContext(DEMO_SNAPSHOT);
@@ -223,4 +224,38 @@ test('planToolCalls mendukung create_wallet dengan validasi jenis dan duplikat',
   );
   assert.equal(duplicate.operations.length, 0);
   assert.ok(duplicate.warnings.length > 0);
+});
+
+test('vercel-ai proxy menangani GET health check, CORS OPTIONS, dan menolak POST tanpa token', async () => {
+  const health = await handleSenRequest(
+    new Request('https://finz-ai.vercel.app/', {
+      method: 'GET',
+      headers: { Origin: 'https://myfinz-our.web.app' },
+    }),
+    { GEMINI_API_KEY: 'test-key' },
+  );
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get('Access-Control-Allow-Origin'), 'https://myfinz-our.web.app');
+  const body = await health.json() as { ok: boolean; configured: boolean };
+  assert.equal(body.ok, true);
+  assert.equal(body.configured, true);
+
+  const blocked = await handleSenRequest(
+    new Request('https://finz-ai.vercel.app/', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example' },
+    }),
+    { GEMINI_API_KEY: 'test-key' },
+  );
+  assert.equal(blocked.status, 403);
+
+  const unauth = await handleSenRequest(
+    new Request('https://finz-ai.vercel.app/', {
+      method: 'POST',
+      headers: { Origin: 'https://myfinz-our.web.app' },
+      body: JSON.stringify({ message: 'halo' }),
+    }),
+    { GEMINI_API_KEY: 'test-key' },
+  );
+  assert.equal(unauth.status, 401);
 });

@@ -15,3 +15,5 @@ dist-smoke/
 worker/.dev.vars
 .wrangler/
 worker/.wrangler/
+.vercel/
+vercel-ai/.vercel/
