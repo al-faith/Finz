@@ -2907,7 +2907,13 @@
   box-shadow: var(--dp-shadow-float);
   font-size: var(--dp-text-sm);
   font-weight: var(--dp-weight-semibold);
-  animation: fz-toast-in var(--dp-motion-base) var(--dp-ease-out);
+  transform-origin: center bottom;
+  animation: fz-toast-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.fz-toast[data-state='leaving'] {
+  pointer-events: none;
+  animation: fz-toast-out 220ms var(--dp-ease-out) both;
 }
 
 .fz-toast-action {
@@ -2918,11 +2924,40 @@
   background: none;
   color: var(--dp-color-kunyit);
   font-weight: var(--dp-weight-bold);
+  transition: transform var(--dp-motion-fast) var(--dp-ease-out);
+}
+
+.fz-toast-action:active {
+  transform: scale(0.94);
 }
 
 @keyframes fz-toast-in {
-  from { opacity: 0; transform: translateY(0.75rem); }
-  to { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(1rem) scale(0.92);
+  }
+
+  65% {
+    opacity: 1;
+    transform: translateY(-0.125rem) scale(1.01);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fz-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.94);
+  }
 }
 
 @media (min-width: 1024px) {
@@ -2935,13 +2970,22 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fz-toast {
-    animation: fz-toast-fade var(--dp-motion-fast) linear;
+    animation: fz-toast-fade var(--dp-motion-fast) linear both;
+  }
+
+  .fz-toast[data-state='leaving'] {
+    animation: fz-toast-fade-out var(--dp-motion-fast) linear both;
   }
 }
 
 @keyframes fz-toast-fade {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes fz-toast-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 .fz-tx-row-button {

@@ -1,7 +1,7 @@
-const CACHE_NAME = 'finz-shell-v7';
+const CACHE_NAME = 'finz-shell-v8';
 const APP_SHELL = [
   '/',
-  '/manifest.webmanifest?v=3',
+  '/manifest.webmanifest?v=4',
   '/icons/finz-icon.svg?v=3',
   '/icons/finz-192.png?v=3',
   '/icons/finz-512.png?v=3',
