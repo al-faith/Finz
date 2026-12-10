@@ -12,12 +12,12 @@
   transform: translateZ(0);
 }
 
-.fz-dock-from-sen .fz-roll-bg {
-  animation: fz-dock-unroll 340ms var(--dp-ease-out) both;
+.fz-dock-from-sen .fz-roll[data-open='true'] .fz-roll-bg {
+  animation: fz-dock-unroll 340ms var(--dp-ease-out) backwards;
 }
 
-.fz-dock-from-sen .fz-roll-content {
-  animation: fz-dock-content-in 300ms var(--dp-ease-out) 60ms both;
+.fz-dock-from-sen .fz-roll[data-open='true'] .fz-roll-content {
+  animation: fz-dock-content-in 300ms var(--dp-ease-out) 60ms backwards;
 }
 
 @keyframes fz-dock-unroll {
@@ -385,12 +385,12 @@
   animation: fz-sen-rise 280ms var(--dp-ease-out) 110ms both;
 }
 
-.fz-route-to-sen .fz-sen-nav-orb[data-show='true'] {
-  animation: fz-sen-orb-in 360ms var(--dp-ease-out) both;
+.fz-route-to-sen .fz-sen-dock-entering .fz-sen-nav-orb[data-show='true'] {
+  animation: fz-sen-orb-in 360ms var(--dp-ease-out) backwards;
 }
 
-.fz-route-to-sen .fz-sen-chat-roll[data-open='true'] .fz-roll-bg {
-  animation: fz-sen-chat-expand 360ms var(--dp-ease-out) both;
+.fz-route-to-sen .fz-sen-dock-entering .fz-sen-chat-roll[data-open='true'] .fz-roll-bg {
+  animation: fz-sen-chat-expand 360ms var(--dp-ease-out) backwards;
 }
 
 @keyframes fz-sen-top-in {
@@ -508,15 +508,15 @@
     transition-delay: 0s !important;
   }
 
-  .fz-dock-from-sen .fz-roll-bg,
-  .fz-dock-from-sen .fz-roll-content,
+  .fz-dock-from-sen .fz-roll[data-open='true'] .fz-roll-bg,
+  .fz-dock-from-sen .fz-roll[data-open='true'] .fz-roll-content,
   .fz-route-to-sen .fz-sen-header,
   .fz-route-to-sen .fz-sen-status,
   .fz-route-to-sen .fz-sen-intro,
   .fz-route-to-sen .fz-capability-card,
   .fz-route-to-sen .fz-sen-note-row,
-  .fz-route-to-sen .fz-sen-nav-orb[data-show='true'],
-  .fz-route-to-sen .fz-sen-chat-roll[data-open='true'] .fz-roll-bg {
+  .fz-route-to-sen .fz-sen-dock-entering .fz-sen-nav-orb[data-show='true'],
+  .fz-route-to-sen .fz-sen-dock-entering .fz-sen-chat-roll[data-open='true'] .fz-roll-bg {
     animation: none !important;
   }
 

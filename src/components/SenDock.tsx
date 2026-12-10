@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SenDockEvent, SenDockMode } from '../app/dock-state';
 import type { AppRoute } from '../app/router';
 import { Icon } from './Icon';
@@ -22,9 +22,19 @@ export function SenDock({
   const chatOrbRef = useRef<HTMLButtonElement>(null);
   const navRollRef = useRef<HTMLDivElement>(null);
   const chatRollRef = useRef<HTMLDivElement>(null);
+  const [entering, setEntering] = useState(true);
 
   const navOpen = dock === 'nav';
   const chatOpen = dock === 'chat';
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setEntering(false), 420);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (dock !== 'chat' && entering) setEntering(false);
+  }, [dock, entering]);
 
   useEffect(() => {
     navOrbRef.current?.toggleAttribute('inert', navOpen);
@@ -45,7 +55,10 @@ export function SenDock({
   }, [navOpen, onEvent]);
 
   return (
-    <div className="fz-sen-dock-wrap" data-dock={dock}>
+    <div
+      className={`fz-sen-dock-wrap${entering ? ' fz-sen-dock-entering' : ''}`}
+      data-dock={dock}
+    >
       {note && <div className="fz-sen-note-row">{note}</div>}
       <div className="fz-sen-row">
         <button

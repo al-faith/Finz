@@ -23,6 +23,7 @@ export function MobileTabBar({
   onCatat: () => void;
 }) {
   const [mode, setMode] = useState<DockMode>('expanded');
+  const [unrolling, setUnrolling] = useState(fromSen);
   const trackRef = useRef<ScrollTrack>(createScrollTrack(0));
   const orbRef = useRef<HTMLButtonElement>(null);
   const rollRef = useRef<HTMLDivElement>(null);
@@ -33,6 +34,20 @@ export function MobileTabBar({
     trackRef.current = createScrollTrack(0);
     setMode('expanded');
   }, [screen]);
+
+  useEffect(() => {
+    if (!fromSen) {
+      setUnrolling(false);
+      return;
+    }
+    setUnrolling(true);
+    const timer = window.setTimeout(() => setUnrolling(false), 400);
+    return () => window.clearTimeout(timer);
+  }, [fromSen, screen]);
+
+  useEffect(() => {
+    if (!open && unrolling) setUnrolling(false);
+  }, [open, unrolling]);
 
   useEffect(() => {
     const scroller = document.querySelector<HTMLElement>('.fz-shell');
@@ -73,7 +88,10 @@ export function MobileTabBar({
   }
 
   return (
-    <div className={`fz-dock${fromSen ? ' fz-dock-from-sen' : ''}`} data-mode={mode}>
+    <div
+      className={`fz-dock${unrolling ? ' fz-dock-from-sen' : ''}`}
+      data-mode={mode}
+    >
       <button
         ref={orbRef}
         className="fz-orb fz-orb-left"

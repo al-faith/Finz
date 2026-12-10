@@ -82,3 +82,11 @@ test('dock.css hanya menganimasikan transform, opacity, dan visibility non-inter
 
   assert.deepEqual([...new Set(offenders)], []);
 });
+
+test('animasi masuk dock tidak memakai fill-mode both/forwards yang mengunci transisi gulir', async () => {
+  const css = await readFile(path.join(ROOT, 'src', 'design', 'dock.css'), 'utf8');
+  const lockedBlocks = [
+    ...css.matchAll(/\.fz-(?:dock-from-sen|sen-dock-entering)[^{]*\{[^}]*animation\s*:[^;]*(?:both|forwards)[^;]*;/gi),
+  ];
+  assert.equal(lockedBlocks.length, 0);
+});
