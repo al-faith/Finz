@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Finz — Keuangan pribadi yang hangat, jujur, dan 100% gratis">
+  <rect width="1200" height="320" rx="28" fill="#2C1912" />
+  <rect x="20" y="20" width="1160" height="280" rx="18" fill="none" stroke="#5A463A" stroke-width="1.5" />
+
+  <!-- Corner frame accents in Kunyit -->
+  <path d="M44 64 V44 H64" fill="none" stroke="#D99A1E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M1136 44 H1156 V64" fill="none" stroke="#D99A1E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M44 256 V276 H64" fill="none" stroke="#D99A1E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M1136 276 H1156 V256" fill="none" stroke="#D99A1E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Left Soga Emblem -->
+  <rect x="86" y="92" width="136" height="136" rx="32" fill="#3B2418" stroke="#5A463A" stroke-width="1.5" />
+  <text
+    x="154"
+    y="178"
+    text-anchor="middle"
+    fill="#F8EFE6"
+    font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
+    font-size="52"
+    font-weight="700"
+    letter-spacing="-2"
+  >Finz</text>
+
+  <!-- Title & Tagline -->
+  <text
+    x="262"
+    y="134"
+    fill="#D99A1E"
+    font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
+    font-size="15"
+    font-weight="700"
+    letter-spacing="3.5"
+  >SOGA &amp; KUNYIT · PWA KEUANGAN PRIBADI</text>
+  <text
+    x="260"
+    y="194"
+    fill="#F8EFE6"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="56"
+    font-weight="400"
+    letter-spacing="-1"
+  >Finz &amp; Sen</text>
+  <text
+    x="262"
+    y="234"
+    fill="#E0D2C0"
+    font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
+    font-size="20"
+    font-weight="400"
+  >Catat manual atau lewat chat &amp; foto struk — deterministik, jujur, Rp 0.</text>
+
+  <!-- Subtle Sen 4-point star accent on right -->
+  <path
+    d="M1070 112 Q1074 148 1110 152 Q1074 156 1070 192 Q1066 156 1030 152 Q1066 148 1070 112 Z"
+    fill="#D99A1E"
+  />
+  <circle cx="1018" cy="196" r="5" fill="#F8EFE6" opacity="0.65" />
+</svg>
