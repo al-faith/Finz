@@ -1,5 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="142" fill="#3B2418" />
-  <path fill="#FFFCF6" d="M174 134h164v50H234v52h86v48h-86v94h-60z" />
-  <circle cx="348" cy="352" r="24" fill="#D99A1E" />
+  <rect width="512" height="512" rx="112" fill="#2C1912" />
+  <text
+    x="256"
+    y="314"
+    text-anchor="middle"
+    fill="#F8EFE6"
+    font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif"
+    font-size="184"
+    font-weight="700"
+    letter-spacing="-6"
+  >Finz</text>
 </svg>
