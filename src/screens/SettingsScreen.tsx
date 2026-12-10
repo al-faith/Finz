@@ -381,16 +381,47 @@ export function SettingsScreen({
             )}
           </Stack>
 
-          <Stack as="section" className="fz-card fz-settings-section" gap={2}>
-            <Stack gap={1}>
-              <p className="fz-eyebrow">Tentang</p>
-              <h2 className="fz-section-title">Finz versi {APP_VERSION}</h2>
-            </Stack>
+          <Stack as="section" className="fz-card fz-settings-section" gap={3}>
+            <Row gap={3} align="center">
+              <img className="fz-brand-logo" src="/icons/finz-192.png?v=3" alt="Finz" width={40} height={40} />
+              <Stack gap={1}>
+                <p className="fz-eyebrow">Tentang</p>
+                <h2 className="fz-section-title">Finz versi {APP_VERSION}</h2>
+              </Stack>
+            </Row>
             <p className="fz-settings-copy">
               {isSenConfigured()
-                ? 'Data tersimpan di akun Firebase milikmu. Sen hanya mengirim pesan atau foto struk saat kamu memakainya.'
-                : 'Data tersimpan di akun Firebase milikmu; Sen belum aktif.'}
+                ? 'Aplikasi keuangan pribadi open source (Lisensi MIT). Data tersimpan di akun Firebase milikmu; Sen hanya mengirim pesan atau foto struk saat kamu memakainya.'
+                : 'Aplikasi keuangan pribadi open source (Lisensi MIT). Data tersimpan di akun Firebase milikmu; Sen belum aktif.'}
             </p>
+            <Stack className="fz-settings-rows">
+              <a
+                className="fz-settings-row fz-settings-link"
+                href="https://github.com/Al-Faith"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span className="fz-settings-row-icon"><Icon name="user" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Fielette (@Al-Faith)</strong>
+                  <small>Creator &amp; Product Lead</small>
+                </span>
+                <Icon name="external-link" size={16} />
+              </a>
+              <a
+                className="fz-settings-row fz-settings-link"
+                href="https://github.com/Al-Faith/Finz"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span className="fz-settings-row-icon"><Icon name="github" size={18} /></span>
+                <span className="fz-settings-row-copy">
+                  <strong>Kode sumber di GitHub</strong>
+                  <small>github.com/Al-Faith/Finz</small>
+                </span>
+                <Icon name="external-link" size={16} />
+              </a>
+            </Stack>
           </Stack>
         </Stack>
       </Grid>

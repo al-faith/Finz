@@ -1821,6 +1821,11 @@
   text-align: center;
 }
 
+.fz-settings-link {
+  text-decoration: none;
+  color: inherit;
+}
+
 .fz-settings-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
