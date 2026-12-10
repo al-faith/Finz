@@ -80,7 +80,10 @@ export function HomeScreen({
 
         <Row as="section" className="fz-soft-note" align="flex-start" gap={3}>
           <span className="fz-note-icon"><Icon name="chat" size={18} /></span>
-          <p><strong>Belum perlu mengisi apa pun.</strong> Finz akan menampilkan ringkasan setelah ada transaksi pertama.</p>
+          <Stack className="fz-soft-note-copy" gap={1}>
+            <strong>Belum perlu mengisi apa pun</strong>
+            <p>Finz akan menampilkan ringkasan setelah ada transaksi pertama.</p>
+          </Stack>
         </Row>
       </Stack>
     );
@@ -134,7 +137,7 @@ export function HomeScreen({
               <span><strong>Catat transaksi</strong><small>Form manual</small></span>
             </button>
             <button className="fz-action-card" type="button" onClick={() => onNavigate('sen')}>
-              <span className="fz-icon-tile fz-icon-tile-soga"><Icon name="chat" size={20} /></span>
+              <img className="fz-sen-action-logo" src="/icons/sen-logo.png?v=1" alt="" width={40} height={40} />
               <span><strong>Tanya Sen</strong><small>Bahas keuanganmu</small></span>
             </button>
           </Grid>

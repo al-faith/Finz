@@ -893,6 +893,22 @@
   gap: var(--dp-space-2);
 }
 
+.fz-sen-logo {
+  display: block;
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--dp-radius-sm);
+}
+
+.fz-sen-action-logo {
+  display: block;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--dp-radius-tile);
+}
+
 .fz-sen-monogram {
   display: grid;
   flex-shrink: 0;
@@ -2818,8 +2834,16 @@
   line-height: var(--dp-leading-normal);
 }
 
+.fz-soft-note-copy {
+  min-width: 0;
+}
+
 .fz-soft-note strong {
+  display: block;
   color: var(--dp-color-ink);
+  font-size: var(--dp-text-sm);
+  font-weight: var(--dp-weight-bold);
+  line-height: var(--dp-leading-snug);
 }
 
 .fz-note-icon {

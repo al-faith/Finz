@@ -16,6 +16,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { Grid, Row, Stack } from '../components/layout';
 import { SettingsButton } from '../components/PageHeader';
 import { SenDock } from '../components/SenDock';
+import { Sheet } from '../components/Sheet';
 
 const CAPABILITIES: Array<{ id: string; title: string; copy: string; icon: IconName; route?: AppRoute }> = [
   { id: 'catat', title: 'Catat transaksi', copy: 'Catat pengeluaran atau pemasukan.', icon: 'plus' },
@@ -98,6 +99,7 @@ export function SenScreen({
   const [messages, setMessages] = useState<SenMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [consentBusy, setConsentBusy] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
 
   const actions = repository?.actions;
   const aiActive = repository?.mode === 'cloud' && Boolean(actions) && isSenConfigured();
@@ -486,7 +488,13 @@ export function SenScreen({
     <Stack className="fz-screen fz-sen-screen">
       <Row as="header" className="fz-sen-header" justify="space-between" gap={4}>
         <Row className="fz-sen-identity" gap={2}>
-          <span className="fz-sen-monogram" aria-hidden="true">S</span>
+          <img
+            className="fz-sen-logo"
+            src="/icons/sen-logo.png?v=1"
+            alt="Sen"
+            width={36}
+            height={36}
+          />
           <Stack className="fz-sen-identity-copy" gap={1}>
             <strong>Sen</strong>
             <span className="fz-sen-presence">
@@ -496,6 +504,14 @@ export function SenScreen({
           </Stack>
         </Row>
         <Row gap={2}>
+          <button
+            className="fz-icon-button"
+            type="button"
+            aria-label="Info privasi Sen"
+            onClick={() => setPrivacyOpen(true)}
+          >
+            <Icon name="info" size={18} />
+          </button>
           {aiActive && messages.length > 0 && (
             <button
               className="fz-icon-button"
@@ -700,30 +716,25 @@ export function SenScreen({
           onNavigate={onNavigate}
           onCatat={onCatat}
           note={
-            <Stack gap={1}>
-              {receipt && (
-                <Row className="fz-receipt-preview" justify="space-between" align="center" gap={2}>
-                  <Row align="center" gap={2}>
-                    <img className="fz-receipt-thumb" src={receipt.previewDataUrl} alt="Pratinjau struk" />
-                    <Stack gap={1}>
-                      <strong>Foto struk siap dikirim</strong>
-                      <small>{Math.max(1, Math.round(receipt.bytes / 1024))} KB · tidak disimpan</small>
-                    </Stack>
-                  </Row>
-                  <button
-                    className="fz-icon-button"
-                    type="button"
-                    aria-label="Hapus foto struk"
-                    onClick={() => setReceipt(null)}
-                  >
-                    <Icon name="close" size={16} />
-                  </button>
+            receipt ? (
+              <Row className="fz-receipt-preview" justify="space-between" align="center" gap={2}>
+                <Row align="center" gap={2}>
+                  <img className="fz-receipt-thumb" src={receipt.previewDataUrl} alt="Pratinjau struk" />
+                  <Stack gap={1}>
+                    <strong>Foto struk siap dikirim</strong>
+                    <small>{Math.max(1, Math.round(receipt.bytes / 1024))} KB · tidak disimpan</small>
+                  </Stack>
                 </Row>
-              )}
-              <p className="fz-composer-note">
-                Sen hanya membahas keuangan. Data dan foto dikirim ke Google (paket gratis dapat dipakai untuk perbaikan produk).
-              </p>
-            </Stack>
+                <button
+                  className="fz-icon-button"
+                  type="button"
+                  aria-label="Hapus foto struk"
+                  onClick={() => setReceipt(null)}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </Row>
+            ) : undefined
           }
         >
           <form
@@ -779,6 +790,38 @@ export function SenScreen({
           </form>
         </SenDock>
       </div>
+
+      {privacyOpen && (
+        <Sheet onClose={() => setPrivacyOpen(false)} labelledBy="fz-sen-privacy-title">
+          {(close) => (
+            <>
+              <div className="fz-sheet-handle" aria-hidden="true" />
+              <Row as="header" className="fz-sheet-head" align="flex-start" justify="space-between" gap={3}>
+                <Stack gap={1}>
+                  <p className="fz-eyebrow">Privasi AI</p>
+                  <h2 className="fz-display" id="fz-sen-privacy-title">Tentang Sen</h2>
+                </Stack>
+                <button className="fz-icon-button" type="button" aria-label="Tutup" onClick={() => close()}>
+                  <Icon name="close" size={20} />
+                </button>
+              </Row>
+              <Stack className="fz-sheet-body" gap={3}>
+                <p className="fz-settings-copy">
+                  Sen hanya membahas keuangan pribadi dan panduan pemakaian Finz. Saat kamu mengirim pesan atau foto struk, data diproses melalui Google Gemini (pada paket gratis, Google dapat memakai data untuk perbaikan produk).
+                </p>
+                <p className="fz-settings-copy">
+                  Foto struk hanya dibaca sekali dan tidak disimpan di server. Semua aksi sensitif (hapus, massal, tarik tabungan, dan baca struk) selalu meminta konfirmasimu dulu.
+                </p>
+              </Stack>
+              <Stack as="footer" className="fz-sheet-footer">
+                <button className="fz-primary-button" type="button" onClick={() => close()}>
+                  Mengerti
+                </button>
+              </Stack>
+            </>
+          )}
+        </Sheet>
+      )}
     </Stack>
   );
 }
