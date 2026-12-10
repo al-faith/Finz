@@ -1,10 +1,11 @@
-const CACHE_NAME = 'finz-shell-v5';
+const CACHE_NAME = 'finz-shell-v6';
 const APP_SHELL = [
   '/',
-  '/manifest.webmanifest',
-  '/icons/finz-icon.svg',
-  '/icons/finz-192.png',
-  '/icons/finz-512.png',
+  '/manifest.webmanifest?v=2',
+  '/icons/finz-icon.svg?v=2',
+  '/icons/finz-192.png?v=2',
+  '/icons/finz-512.png?v=2',
+  '/icons/finz-maskable-512.png?v=2',
 ];
 
 self.addEventListener('install', (event) => {
@@ -23,10 +24,30 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Cache-first for Vite hashed immutable bundles & versioned icons for instant cold start.
+  if (url.pathname.startsWith('/assets/') || (url.pathname.startsWith('/icons/') && url.search.includes('v='))) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => undefined);
+          }
+          return response;
+        });
+      }),
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        if (response.ok && new URL(event.request.url).origin === self.location.origin) {
+        if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => undefined);
         }

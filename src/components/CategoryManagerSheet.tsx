@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { Category, CategoryKind } from '../data/repository';
 import { Icon } from './Icon';
 import { Row, Stack } from './layout';
@@ -86,14 +86,23 @@ export function CategoryManagerSheet({
           </Row>
 
           <Stack className="fz-sheet-body" gap={3}>
-            <Row className="fz-segmented fz-theme-segmented" gap={1} role="group" aria-label="Jenis kategori">
+            <div
+              className="fz-segmented fz-theme-segmented has-slider"
+              role="group"
+              aria-label="Jenis kategori"
+              style={{
+                '--seg-count': 2,
+                '--seg-index': kind === 'expense' ? 0 : 1,
+              } as CSSProperties}
+            >
+              <span className="fz-segmented-slider" aria-hidden="true" />
               <button type="button" aria-pressed={kind === 'expense'} onClick={() => setKind('expense')}>
                 Pengeluaran
               </button>
               <button type="button" aria-pressed={kind === 'income'} onClick={() => setKind('income')}>
                 Pemasukan
               </button>
-            </Row>
+            </div>
 
             <Stack className="fz-wallet-manager-list" gap={2}>
               {filtered.map((category) => (

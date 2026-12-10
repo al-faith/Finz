@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 
 import { isSenConfigured } from '../ai/worker-client';
 import type { AppRoute } from '../app/router';
@@ -339,11 +339,20 @@ export function SettingsScreen({
               <p className="fz-eyebrow">Tampilan</p>
               <h2 className="fz-section-title">Tema aplikasi</h2>
             </Stack>
-            <Row className="fz-segmented fz-theme-segmented" gap={1} role="group" aria-label="Tema aplikasi">
+            <div
+              className="fz-segmented fz-theme-segmented has-slider"
+              role="group"
+              aria-label="Tema aplikasi"
+              style={{
+                '--seg-count': 3,
+                '--seg-index': theme === 'light' ? 0 : theme === 'dark' ? 1 : 2,
+              } as CSSProperties}
+            >
+              <span className="fz-segmented-slider" aria-hidden="true" />
               <button type="button" aria-pressed={theme === 'light'} onClick={() => onThemeChange('light')}>Terang</button>
               <button type="button" aria-pressed={theme === 'dark'} onClick={() => onThemeChange('dark')}>Gelap</button>
               <button type="button" aria-pressed={theme === 'system'} onClick={() => onThemeChange('system')}>Ikuti perangkat</button>
-            </Row>
+            </div>
           </Stack>
 
           <Stack as="section" className="fz-card fz-settings-section" gap={2}>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Category, CreateTransactionInput, TransactionKind, Wallet } from '../data/repository';
 import { validateTransactionInput } from '../domain/write-validation';
 import { AmountKeypad } from './AmountKeypad';
@@ -170,7 +170,16 @@ export function CatatSheet({
               close();
             }}
           >
-          <Row className="fz-segmented" gap={1} role="group" aria-label="Jenis transaksi">
+          <div
+            className="fz-segmented has-slider"
+            role="group"
+            aria-label="Jenis transaksi"
+            style={{
+              '--seg-count': TYPE_OPTIONS.length,
+              '--seg-index': Math.max(0, TYPE_OPTIONS.findIndex((item) => item.id === type)),
+            } as CSSProperties}
+          >
+            <span className="fz-segmented-slider" aria-hidden="true" />
             {TYPE_OPTIONS.map((option) => (
               <button
                 key={option.id}
@@ -185,7 +194,7 @@ export function CatatSheet({
                 {option.label}
               </button>
             ))}
-          </Row>
+          </div>
 
           <AmountKeypad
             value={amount}
@@ -196,7 +205,7 @@ export function CatatSheet({
           />
 
           {type === 'transfer' ? (
-            <Grid className="fz-form-row" gap={2}>
+            <Grid key="transfer" className="fz-form-row fz-panel-switch" gap={2}>
               <WalletSelect
                 label="Dari dompet"
                 value={fromWalletId}
@@ -220,7 +229,7 @@ export function CatatSheet({
               />
             </Grid>
           ) : (
-            <>
+            <Stack key={type} className="fz-panel-switch" gap={3}>
               <Stack className="fz-field" gap={1}>
                 <span>Kategori</span>
                 <Row className="fz-chip-row" gap={2}>
@@ -244,7 +253,7 @@ export function CatatSheet({
                 onChange={setWalletId}
                 onAddWallet={() => openAddWallet('wallet')}
               />
-            </>
+            </Stack>
           )}
 
           <DatePicker value={date} today={today} onChange={setDate} />

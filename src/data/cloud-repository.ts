@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDocFromCache,
   limit,
   onSnapshot,
   orderBy,
@@ -432,6 +433,28 @@ export class CloudRepository implements FinanceRepository {
     const runId = ++this.runId;
 
     try {
+      // Fast path for returning users: check IndexedDB local cache first (<10ms)
+      // so we can attach live snapshots immediately without waiting on a blocking server round-trip.
+      let cachedProfile: Profile | null = null;
+      try {
+        const cached = await getDocFromCache(doc(this.database, profilePath(this.uid)));
+        if (cached.exists()) {
+          cachedProfile = cached.data() as Profile;
+        }
+      } catch {
+        cachedProfile = null;
+      }
+      if (runId !== this.runId) return;
+
+      if (cachedProfile) {
+        if (cachedProfile.deletionRequestedAt != null) {
+          this.emit({ status: 'wipe-pending' });
+          return;
+        }
+        this.attachListeners(runId);
+        return;
+      }
+
       const store = createFirestoreFinzDataStore(this.database);
       const bootstrap = await store.ensureBootstrap(this.uid, null);
       if (runId !== this.runId) return;
@@ -552,7 +575,13 @@ export class CloudRepository implements FinanceRepository {
             this.fail(runId);
             return;
           }
-          this.profile = (snapshot as DocumentSnapshot).data() as Profile;
+          const nextProfile = (snapshot as DocumentSnapshot).data() as Profile;
+          if (nextProfile.deletionRequestedAt != null) {
+            this.teardownListeners();
+            this.emit({ status: 'wipe-pending' });
+            return;
+          }
+          this.profile = nextProfile;
           this.markReady('profile', runId);
         },
         () => this.fail(runId),

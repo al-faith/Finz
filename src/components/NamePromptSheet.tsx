@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 import { Row, Stack } from './layout';
@@ -12,6 +12,7 @@ export function NamePromptSheet({
 }) {
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
+  const submittedRef = useRef(false);
 
   function validate(value: string) {
     const next = value.trim();
@@ -39,16 +40,23 @@ export function NamePromptSheet({
 
           <Stack
             as="form"
-            className="fz-sheet-body fz-form"
+            className="fz-sheet-body fz-form fz-name-body"
             id="fz-name-form"
+            gap={4}
             onSubmit={(event) => {
               event.preventDefault();
+              if (submittedRef.current) return;
               if (!validate(name)) return;
+              submittedRef.current = true;
               const next = name.trim();
-              close(() => onSave(next || 'Sahabat'));
+              onSave(next || 'Sahabat');
+              close();
             }}
           >
-            <label className="fz-field">
+            <p className="fz-name-intro">
+              Biar sapaan di Beranda dan obrolan bersama Sen terasa lebih akrab.
+            </p>
+            <label className="fz-field fz-name-field">
               <span>Nama panggilan</span>
               <input
                 value={name}
@@ -57,18 +65,28 @@ export function NamePromptSheet({
                   setName(event.target.value);
                   setNotice('');
                 }}
-                placeholder="Sahabat"
+                placeholder="Misalnya Bima, Rara, atau Sahabat"
                 aria-label="Nama panggilan"
                 autoFocus
               />
             </label>
-            <p className="fz-form-note">Boleh dilewati. Kami akan memanggilmu Sahabat.</p>
-            {notice && <p className="fz-form-notice">{notice}</p>}
+            <p className="fz-name-hint">
+              Bisa diubah kapan saja di Pengaturan. Kalau dilewati, kami akan memanggilmu Sahabat.
+            </p>
           </Stack>
 
-          <Stack as="footer" className="fz-sheet-footer fz-name-footer">
-            <button className="fz-primary-button" type="submit" form="fz-name-form">Simpan nama</button>
-            <button className="fz-text-button" type="button" onClick={() => close()}>Lewati</button>
+          <Stack as="footer" className="fz-sheet-footer fz-name-footer" gap={2}>
+            {notice && <p className="fz-form-notice" role="alert">{notice}</p>}
+            <button className="fz-primary-button" type="submit" form="fz-name-form">
+              Simpan nama
+            </button>
+            <button
+              className="fz-secondary-button fz-name-skip"
+              type="button"
+              onClick={() => close()}
+            >
+              Lewati dulu
+            </button>
           </Stack>
         </>
       )}

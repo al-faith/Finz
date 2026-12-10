@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { CreateWalletInput, Wallet } from '../data/repository';
 import { validateWalletInput } from '../domain/write-validation';
 import { Icon } from './Icon';
@@ -88,7 +88,16 @@ export function AddWalletSheet({
 
             <div className="fz-field">
               <span>Jenis</span>
-              <div className="fz-segmented" role="group" aria-label="Jenis dompet">
+              <div
+                className="fz-segmented has-slider"
+                role="group"
+                aria-label="Jenis dompet"
+                style={{
+                  '--seg-count': WALLET_TYPES.length,
+                  '--seg-index': Math.max(0, WALLET_TYPES.indexOf(type)),
+                } as CSSProperties}
+              >
+                <span className="fz-segmented-slider" aria-hidden="true" />
                 {WALLET_TYPES.map((item) => (
                   <button
                     key={item}

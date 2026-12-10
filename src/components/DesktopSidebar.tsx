@@ -33,7 +33,7 @@ export function DesktopSidebar({
   return (
     <Stack as="aside" className="fz-sidebar" gap={6}>
       <Row className="fz-brand" gap={3}>
-        <span className="fz-brand-mark">F</span>
+        <img className="fz-brand-logo" src="/icons/finz-192.png?v=2" alt="Finz" width={40} height={40} />
         <Stack gap={1}><strong>Finz</strong><small>Keuangan pribadi</small></Stack>
       </Row>
 

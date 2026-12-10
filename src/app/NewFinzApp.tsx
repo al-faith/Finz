@@ -56,7 +56,13 @@ function LoadingScreen({
       role="status"
       aria-live="polite"
     >
-      <span className="fz-brand-mark">F</span>
+      <img
+        className="fz-loading-logo"
+        src="/icons/finz-192.png?v=2"
+        alt="Finz"
+        width={68}
+        height={68}
+      />
       <p>{message}</p>
     </div>
   );

@@ -29,9 +29,18 @@ export async function createFinanceRepository(
     return new InMemoryFinanceRepository(DEMO_SNAPSHOT);
   }
 
-  const [{ getFirebaseApp, getFirebaseAuth }, { getOrSignInAnonymousUser }] = await Promise.all([
+  const [
+    { getFirebaseApp, getFirebaseAuth },
+    { getOrSignInAnonymousUser },
+    firestoreModule,
+    { CloudRepository },
+    { accountInfoFromUser },
+  ] = await Promise.all([
     import('../auth/firebase.ts'),
     import('../auth/auth-actions.ts'),
+    import('firebase/firestore'),
+    import('./cloud-repository.ts'),
+    import('../auth/google-auth.ts'),
   ]);
 
   const app = await getFirebaseApp(env);
@@ -53,7 +62,7 @@ export async function createFinanceRepository(
     memoryLocalCache,
     persistentLocalCache,
     persistentMultipleTabManager,
-  } = await import('firebase/firestore');
+  } = firestoreModule;
 
   let database;
   try {
@@ -75,10 +84,6 @@ export async function createFinanceRepository(
     connectFirestoreEmulator(database, firebaseEmulatorHost(env), 8080);
   }
 
-  const [{ CloudRepository }, { accountInfoFromUser }] = await Promise.all([
-    import('./cloud-repository.ts'),
-    import('../auth/google-auth.ts'),
-  ]);
   return new CloudRepository({
     db: database,
     uid: session.user.uid,
