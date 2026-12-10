@@ -40,9 +40,29 @@ export function CatatSheet({
   const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? '');
   const [date, setDate] = useState(today);
   const [notice, setNotice] = useState('');
+  const submittedRef = useRef(false);
   const knownWalletIds = useRef(wallets.map((wallet) => wallet.id));
   const pendingWallet = useRef<'wallet' | 'from' | 'to' | null>(null);
   const visibleCategories = type === 'transfer' ? [] : categories.filter((item) => item.type === type);
+
+  useEffect(() => {
+    if (wallets.length > 0 && !wallets.some((w) => w.id === walletId)) {
+      setWalletId(wallets[0].id);
+    }
+    if (wallets.length > 0 && !wallets.some((w) => w.id === fromWalletId)) {
+      setFromWalletId(wallets[0].id);
+    }
+    if (wallets.length > 1 && (!toWalletId || !wallets.some((w) => w.id === toWalletId) || toWalletId === fromWalletId)) {
+      setToWalletId(wallets.find((w) => w.id !== fromWalletId)?.id ?? '');
+    }
+  }, [wallets, walletId, fromWalletId, toWalletId]);
+
+  useEffect(() => {
+    if (type === 'transfer') return;
+    if (!categories.some((c) => c.id === categoryId && c.type === type)) {
+      setCategoryId(categories.find((c) => c.type === type)?.id ?? '');
+    }
+  }, [categories, type, categoryId]);
 
   useEffect(() => {
     const added = wallets.find((wallet) => !knownWalletIds.current.includes(wallet.id));
@@ -135,8 +155,10 @@ export function CatatSheet({
                 setNotice(error);
                 return;
               }
+              if (submittedRef.current) return;
               const category = categories.find((item) => item.id === categoryId);
-              close(() => onSave({
+              submittedRef.current = true;
+              onSave({
                 type,
                 amount: draft.amount,
                 walletId: draft.walletId,
@@ -144,7 +166,8 @@ export function CatatSheet({
                 categoryId: type === 'transfer' ? undefined : categoryId,
                 description: note.trim() || (type === 'transfer' ? 'Transfer' : category?.name ?? 'Transaksi'),
                 date: date || today,
-              }));
+              });
+              close();
             }}
           >
           <Row className="fz-segmented" gap={1} role="group" aria-label="Jenis transaksi">
@@ -230,11 +253,10 @@ export function CatatSheet({
             <span>Catatan</span>
             <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Misalnya makan siang" aria-label="Catatan transaksi" />
           </label>
-
-          {notice && <p className="fz-form-notice">{notice}</p>}
         </Stack>
 
         <Stack as="footer" className="fz-sheet-footer">
+          {notice && <p className="fz-form-notice" role="alert">{notice}</p>}
           <button className="fz-primary-button" type="submit" form="fz-catat-form">Simpan transaksi</button>
           <button className="fz-sen-shortcut" type="button" onClick={() => close(onOpenSen)}>
             <Icon name="chat" size={16} /> Catat pakai Sen

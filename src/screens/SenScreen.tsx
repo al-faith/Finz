@@ -25,7 +25,7 @@ const CAPABILITIES: Array<{ id: string; title: string; copy: string; icon: IconN
 ];
 
 interface ExecutedItem {
-  kind: 'add_transaction' | 'delete_transaction' | 'deposit_goal' | 'withdraw_goal' | 'create_goal';
+  kind: 'add_transaction' | 'delete_transaction' | 'deposit_goal' | 'withdraw_goal' | 'create_goal' | 'create_wallet';
   summary: string;
   amount?: number;
   transactionId?: string;
@@ -51,7 +51,7 @@ function describeOperation(op: PlannedOperation): string {
       return `Transfer ${formatMoney(op.input.amount)} (${op.walletName} → ${op.toWalletName ?? 'Dompet'}) · ${formatDateShort(op.input.date)}`;
     }
     const sign = op.input.type === 'income' ? '+' : '-';
-    return `${op.input.description} (${sign}${formatMoney(op.input.amount)}) · ${op.categoryName ?? 'Kategori'} · ${op.walletName}`;
+    return `${op.input.description} (${sign}${formatMoney(op.input.amount)}) · ${op.categoryName ?? 'Kategori'} · ${op.walletName} · ${formatDateShort(op.input.date)}`;
   }
   if (op.kind === 'delete_transaction') {
     return `Hapus "${op.transaction.title}" (${formatMoney(op.transaction.amount)}) · ${op.walletName}`;
@@ -61,6 +61,12 @@ function describeOperation(op: PlannedOperation): string {
   }
   if (op.kind === 'withdraw_goal') {
     return `Tarik ${formatMoney(op.input.amount)} dari ${op.goalName} ke ${op.walletName}`;
+  }
+  if (op.kind === 'create_wallet') {
+    const balanceNote = op.input.openingBalance > 0
+      ? ` · saldo awal ${formatMoney(op.input.openingBalance)}`
+      : '';
+    return `Dompet baru "${op.input.name}" (${op.input.type}${balanceNote})`;
   }
   return `Target baru "${op.input.name}" (${formatMoney(op.input.targetAmount)})`;
 }
@@ -247,6 +253,24 @@ export function SenScreen({
           kind: 'create_goal',
           summary,
           amount: op.input.targetAmount,
+          actionLogId: logId,
+        });
+      } else if (op.kind === 'create_wallet') {
+        await actions.createWallet(op.input);
+        const summary = describeOperation(op);
+        const logId = await actions.recordAiAction?.({
+          entity: 'wallet',
+          operation: 'create',
+          summary,
+          before: [],
+          after: [{ ...op.input }],
+          kind: 'apply',
+          originActionId: null,
+        }).catch(() => undefined);
+        executed.push({
+          kind: 'create_wallet',
+          summary,
+          amount: op.input.openingBalance,
           actionLogId: logId,
         });
       }

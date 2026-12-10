@@ -171,9 +171,15 @@ export function TransactionsScreen({
     setActiveBucketKey(null);
   }, [period.from, period.to]);
 
+  const periodOverlapsCurrentMonth =
+    period.from.slice(0, 7) <= currentMonth && period.to.slice(0, 7) >= currentMonth;
+
   useEffect(() => {
     let active = true;
-    setRangeStatus('loading');
+    const isSamePeriod = range != null && range.from === period.from && range.to === period.to;
+    if (!isSamePeriod) {
+      setRangeStatus('loading');
+    }
     const load = loadRange
       ? loadRange(period.from, period.to)
       : loadMonth
@@ -201,7 +207,14 @@ export function TransactionsScreen({
     return () => {
       active = false;
     };
-  }, [loadMonth, loadRange, period.from, period.to, reloadKey]);
+  }, [
+    loadMonth,
+    loadRange,
+    period.from,
+    period.to,
+    reloadKey,
+    periodOverlapsCurrentMonth ? data.transactions : null,
+  ]);
 
   const previousMonth = period.mode === 'bulan' ? shiftMonth(period.from.slice(0, 7), -1) : null;
 

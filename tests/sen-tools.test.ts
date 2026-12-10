@@ -7,6 +7,7 @@ import {
   buildFinancialContext,
   canUndoWithinWindow,
   planToolCalls,
+  resolveAiTransactionDate,
 } from '../src/ai/sen-tools.ts';
 import { DEMO_SNAPSHOT } from '../src/data/demo-data.ts';
 import { compactContext, responseFromGemini } from '../worker/src/index.js';
@@ -182,4 +183,44 @@ test('fitReceiptDimensions menjaga sisi terpanjang maks 1280px secara proporsion
   assert.deepEqual(fitReceiptDimensions(4000, 3000), { width: MAX_RECEIPT_SIDE_PX, height: 960 });
   assert.deepEqual(fitReceiptDimensions(1000, 2000), { width: 640, height: MAX_RECEIPT_SIDE_PX });
   assert.deepEqual(fitReceiptDimensions(800, 600), { width: 800, height: 600 });
+});
+
+test('resolveAiTransactionDate menolak tanggal masa depan atau tahun usang halusinasi LLM', () => {
+  assert.deepEqual(resolveAiTransactionDate('2026-12-10', '2026-12-10'), { date: '2026-12-10', adjusted: false });
+  assert.deepEqual(resolveAiTransactionDate('2026-12-09', '2026-12-10'), { date: '2026-12-09', adjusted: false });
+  assert.deepEqual(resolveAiTransactionDate('2026-12-11', '2026-12-10'), { date: '2026-12-10', adjusted: true });
+  assert.deepEqual(resolveAiTransactionDate('2024-12-10', '2026-12-10'), { date: '2026-12-10', adjusted: true });
+  assert.deepEqual(resolveAiTransactionDate('2025-12-01', '2026-12-10'), { date: '2026-12-10', adjusted: true });
+});
+
+test('planToolCalls mendukung create_wallet dengan validasi jenis dan duplikat', () => {
+  const created = planToolCalls(
+    [{
+      id: 'call_wallet_1',
+      name: 'create_wallet',
+      arguments: { name: 'Bank ABC', type: 'Bank', openingBalance: 250000 },
+    }],
+    DEMO_SNAPSHOT,
+  );
+  assert.equal(created.mode, 'auto');
+  assert.equal(created.operations.length, 1);
+  assert.equal(created.operations[0].kind, 'create_wallet');
+  if (created.operations[0].kind === 'create_wallet') {
+    assert.deepEqual(created.operations[0].input, {
+      name: 'Bank ABC',
+      type: 'Bank',
+      openingBalance: 250000,
+    });
+  }
+
+  const duplicate = planToolCalls(
+    [{
+      id: 'call_wallet_dup',
+      name: 'create_wallet',
+      arguments: { name: DEMO_SNAPSHOT.wallets[0].name, type: 'Tunai', openingBalance: 0 },
+    }],
+    DEMO_SNAPSHOT,
+  );
+  assert.equal(duplicate.operations.length, 0);
+  assert.ok(duplicate.warnings.length > 0);
 });

@@ -2,9 +2,11 @@ import { periodSummary } from '../data/v2/money.ts';
 import type {
   CreateGoalInput,
   CreateTransactionInput,
+  CreateWalletInput,
   DepositToGoalInput,
   FinanceSnapshot,
   Transaction,
+  Wallet,
   WithdrawFromGoalInput,
 } from '../data/repository.ts';
 import { summarizeSavings } from '../domain/savings.ts';
@@ -83,6 +85,10 @@ export type PlannedOperation =
   | {
     kind: 'create_goal';
     input: CreateGoalInput;
+  }
+  | {
+    kind: 'create_wallet';
+    input: CreateWalletInput;
   };
 
 export interface PlannedActionBatch {
@@ -97,6 +103,33 @@ function isIsoDate(value: unknown): value is string {
   const [y, m, d] = value.split('-').map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+export function resolveAiTransactionDate(value: unknown, today: string): { date: string; adjusted: boolean } {
+  if (!isIsoDate(value)) return { date: today, adjusted: false };
+  // Prevent future dates (e.g. UTC drift) from hiding transactions outside current period.
+  if (value > today) return { date: today, adjusted: true };
+  // Guard against LLM stale-year hallucinations (e.g. 2024/2025 when today is 2026).
+  const todayMs = Date.parse(`${today}T00:00:00Z`);
+  const valueMs = Date.parse(`${value}T00:00:00Z`);
+  const ageDays = Math.floor((todayMs - valueMs) / 86_400_000);
+  if (ageDays > 365) {
+    return { date: today, adjusted: true };
+  }
+  return { date: value, adjusted: false };
+}
+
+function nonNegativeInt(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return null;
+  return value;
+}
+
+function parseWalletKind(value: unknown): Wallet['kind'] {
+  if (value === 'Tunai' || value === 'Bank' || value === 'E-wallet') return value;
+  const lower = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (lower === 'bank') return 'Bank';
+  if (lower === 'ewallet' || lower === 'e-wallet' || lower === 'dompet digital') return 'E-wallet';
+  return 'Tunai';
 }
 
 function positiveInt(value: unknown): number | null {
@@ -246,7 +279,12 @@ export function planToolCalls(
           warnings.push('Dompet belum ditemukan. Pastikan kamu sudah punya dompet.');
           continue;
         }
-        const date = isIsoDate(entry.date) ? entry.date : snapshot.today;
+        const resolvedDate = resolveAiTransactionDate(entry.date, snapshot.today);
+        const date = resolvedDate.date;
+        if (date.slice(0, 7) !== snapshot.today.slice(0, 7)) {
+          mustConfirm = true;
+          confirmReason = 'Tanggal transaksi berada di bulan lain; periksa dulu sebelum disimpan.';
+        }
         const description = cleanText(entry.description, 120) || (type === 'transfer' ? 'Transfer' : 'Transaksi');
 
         if (type === 'transfer') {
@@ -331,7 +369,7 @@ export function planToolCalls(
       const goal = findGoal(snapshot, args.goalId);
       const wallet = findWallet(snapshot, args.fromWalletId) ?? (snapshot.wallets.length === 1 ? snapshot.wallets[0] : null);
       const amount = positiveInt(args.amount);
-      const date = isIsoDate(args.date) ? args.date : snapshot.today;
+      const date = resolveAiTransactionDate(args.date, snapshot.today).date;
       if (!goal || !wallet || !amount) {
         warnings.push('Detail setoran tabungan belum lengkap.');
         continue;
@@ -351,7 +389,7 @@ export function planToolCalls(
       const goal = findGoal(snapshot, args.goalId);
       const wallet = findWallet(snapshot, args.toWalletId) ?? (snapshot.wallets.length === 1 ? snapshot.wallets[0] : null);
       const amount = positiveInt(args.amount);
-      const date = isIsoDate(args.date) ? args.date : snapshot.today;
+      const date = resolveAiTransactionDate(args.date, snapshot.today).date;
       if (!goal || !wallet || !amount) {
         warnings.push('Detail penarikan tabungan belum lengkap.');
         continue;
@@ -388,6 +426,29 @@ export function planToolCalls(
       operations.push({
         kind: 'create_goal',
         input: { name, targetAmount, deadline },
+      });
+      continue;
+    }
+
+    if (call.name === 'create_wallet') {
+      const name = cleanText(args.name, 80);
+      const openingBalance = args.openingBalance == null ? 0 : nonNegativeInt(args.openingBalance);
+      if (!name || openingBalance === null) {
+        warnings.push('Nama atau saldo awal dompet baru belum valid.');
+        continue;
+      }
+      const duplicate = snapshot.wallets.some((w) => w.name.toLowerCase() === name.toLowerCase());
+      if (duplicate) {
+        warnings.push(`Dompet "${name}" sudah ada.`);
+        continue;
+      }
+      operations.push({
+        kind: 'create_wallet',
+        input: {
+          name,
+          type: parseWalletKind(args.type),
+          openingBalance,
+        },
       });
       continue;
     }
