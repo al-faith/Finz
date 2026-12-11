@@ -61,9 +61,9 @@
 .fz-roll-bg {
   position: absolute;
   inset: 0;
-  border: var(--dp-border-width) solid var(--dp-color-line-strong);
+  border: 0;
   border-radius: var(--dp-radius-pill);
-  background: var(--dp-color-card);
+  background: var(--dp-color-surface-elevated);
   box-shadow: var(--dp-shadow-float);
   opacity: 0;
   transition:
@@ -122,9 +122,9 @@
   width: 3.25rem;
   height: 3.25rem;
   padding: 0;
-  border: var(--dp-border-width) solid var(--dp-color-line-strong);
+  border: 0;
   border-radius: var(--dp-radius-pill);
-  background: var(--dp-color-card);
+  background: var(--dp-color-surface-elevated);
   color: var(--dp-color-ink);
   box-shadow: var(--dp-shadow-float);
   opacity: 0;
@@ -163,9 +163,10 @@
 }
 
 .fz-sen-chat-orb {
-  border-color: var(--dp-color-primary-border);
+  border: 0;
   background: var(--dp-color-primary-surface);
   color: var(--dp-color-primary-text);
+  box-shadow: var(--dp-shadow-float);
 }
 
 .fz-dock-tabs {
@@ -242,7 +243,7 @@
 }
 
 .fz-dock-tab[aria-current='page'] {
-  color: var(--dp-color-ink);
+  color: var(--dp-color-on-kunyit-soft);
 }
 
 .fz-dock-catat-icon {
@@ -327,8 +328,9 @@
 }
 
 .fz-sen-chat-roll:focus-within .fz-roll-bg-chat {
-  outline: var(--dp-border-width-strong) solid var(--dp-color-focus);
-  outline-offset: var(--dp-space-half);
+  box-shadow:
+    var(--dp-shadow-float),
+    0 0 0 2px var(--dp-color-focus);
 }
 
 .fz-sen-note-row {

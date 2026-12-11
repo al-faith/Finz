@@ -4,10 +4,10 @@
   place-items: center;
   width: var(--dp-touch-target);
   height: var(--dp-touch-target);
-  border: var(--dp-border-width) solid var(--dp-color-line-strong);
+  border: 0;
   border-radius: var(--dp-radius-md);
   background: var(--dp-color-kunyit-soft);
-  color: var(--dp-color-ink);
+  color: var(--dp-color-on-kunyit-soft);
   font-size: var(--dp-text-sm);
   font-weight: var(--dp-weight-bold);
 }
@@ -21,7 +21,7 @@
   height: var(--dp-progress-height);
   overflow: hidden;
   border-radius: var(--dp-radius-pill);
-  background: var(--dp-color-line);
+  background: var(--dp-color-track);
 }
 
 .dp-progress-fill {

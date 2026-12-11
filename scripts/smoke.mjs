@@ -177,9 +177,14 @@ async function auditDarkContrast(page) {
       while (cur && cur.nodeType === 1) {
         const bg = parseRgba(getComputedStyle(cur).backgroundColor);
         if (bg && bg.a > 0) layers.push(bg);
+        if (cur.matches && cur.matches('.fz-segmented.has-slider button[aria-pressed="true"]')) {
+          const slider = cur.parentElement?.querySelector('.fz-segmented-slider');
+          const sliderBg = slider ? parseRgba(getComputedStyle(slider).backgroundColor) : null;
+          if (sliderBg && sliderBg.a > 0) layers.push(sliderBg);
+        }
         cur = cur.parentElement;
       }
-      layers.push({ r: 22, g: 17, b: 14, a: 1 });
+      layers.push({ r: 11, g: 9, b: 8, a: 1 });
       let acc = layers.pop();
       while (layers.length) acc = blend(layers.pop(), acc);
       return acc;

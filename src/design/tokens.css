@@ -116,15 +116,21 @@
 
   --dp-color-paper: #F5EFE4;
   --dp-color-card: #FFFCF6;
+  --dp-color-surface-2: #EFE7DA;
+  --dp-color-surface-hover: #E7DDD0;
+  --dp-color-surface-elevated: #FFFCF6;
   --dp-color-ink: #211A16;
-  --dp-color-muted: #6E6259;
+  --dp-color-muted: #665A51;
   --dp-color-faint: #9B8D80;
   --dp-color-soga: #3B2418;
   --dp-color-soga-soft: #5A3A2A;
   --dp-color-on-soga: #FFFCF6;
   --dp-color-on-soga-muted: #E0D2C0;
-  --dp-color-on-soga-line: rgb(255 252 246 / 18%);
+  --dp-color-on-soga-surface: rgb(255 252 246 / 12%);
+  --dp-color-on-soga-line: rgb(255 252 246 / 12%);
   --dp-color-on-soga-track: rgb(255 252 246 / 20%);
+  --dp-color-on-soga-income: #8BB6F0;
+  --dp-color-on-soga-expense: #F29982;
   --dp-color-kunyit: #D99A1E;
   --dp-color-kunyit-soft: #F3DFB5;
   --dp-color-on-kunyit: #211A16;
@@ -135,6 +141,8 @@
   --dp-color-bata: #B4432B;
   --dp-color-bata-soft: #F4DDD5;
   --dp-color-on-bata: #FFFCF6;
+  --dp-color-divider: rgb(59 36 24 / 8%);
+  --dp-color-track: #E6DCCA;
   --dp-color-line: #DED2C2;
   --dp-color-line-strong: #C8B8A4;
   --dp-color-focus: #3B2418;
@@ -147,11 +155,28 @@
   --dp-color-control-active-border: #3B2418;
   --dp-color-icon-soft: #F3DFB5;
   --dp-color-icon-ink: #211A16;
-  --dp-color-overlay: rgb(33 26 22 / 58%);
-  --dp-color-shadow: rgb(59 36 24 / 12%);
-  --dp-shadow-card: 0 1px 0 var(--dp-color-shadow);
-  --dp-shadow-sheet: 0 -8px 30px var(--dp-color-shadow);
-  --dp-shadow-float: 0 0.5rem 1.5rem var(--dp-color-shadow);
+  --dp-color-overlay: rgb(33 26 22 / 56%);
+  --dp-color-shadow: rgb(59 36 24 / 10%);
+  --dp-color-inset-shadow: rgb(59 36 24 / 6%);
+  --dp-shadow-card:
+    0 1px 2px rgb(59 36 24 / 4%),
+    0 8px 24px -10px rgb(59 36 24 / 10%);
+  --dp-shadow-control:
+    0 1px 2px rgb(59 36 24 / 5%),
+    0 4px 12px -4px rgb(59 36 24 / 8%);
+  --dp-shadow-hero:
+    0 10px 28px -10px rgb(59 36 24 / 38%),
+    0 2px 6px rgb(59 36 24 / 14%),
+    inset 0 1px 0 rgb(255 252 246 / 14%);
+  --dp-shadow-sheet:
+    0 -10px 36px rgb(33 26 22 / 18%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  --dp-shadow-float:
+    0 2px 6px rgb(59 36 24 / 6%),
+    0 12px 30px -6px rgb(59 36 24 / 16%),
+    inset 0 1px 0 rgb(255 255 255 / 90%);
+  --dp-shadow-sidebar: 4px 0 24px -8px rgb(59 36 24 / 8%);
+  --dp-shadow-inset: inset 0 1px 2px var(--dp-color-inset-shadow);
   --dp-duration-fast: 180ms;
   --dp-duration-base: 300ms;
   --dp-ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -176,45 +201,67 @@
 
 .design-preview[data-theme='dark'],
 .fz-app[data-theme='dark'] {
-  --dp-color-paper: #16110E;
-  --dp-color-card: #211A16;
+  --dp-color-paper: #0B0908;
+  --dp-color-card: #151210;
+  --dp-color-surface-2: #221D1A;
+  --dp-color-surface-hover: #2B2420;
+  --dp-color-surface-elevated: #1C1815;
   --dp-color-ink: #F5EFE4;
-  --dp-color-muted: #C8BBAE;
-  --dp-color-faint: #9B8D80;
-  --dp-color-soga: #3B2418;
-  --dp-color-soga-soft: #4B2E20;
+  --dp-color-muted: #B8ABA0;
+  --dp-color-faint: #9D9085;
+  --dp-color-soga: #261710;
+  --dp-color-soga-soft: #342016;
   --dp-color-on-soga: #F5EFE4;
-  --dp-color-on-soga-muted: #E0D2C0;
-  --dp-color-on-soga-line: rgb(245 239 228 / 18%);
-  --dp-color-on-soga-track: rgb(245 239 228 / 22%);
-  --dp-color-kunyit: #E0A52B;
-  --dp-color-kunyit-soft: #4A3617;
-  --dp-color-on-kunyit: #16110E;
-  --dp-color-on-kunyit-soft: var(--dp-color-ink);
-  --dp-color-indigo: #93B4E3;
-  --dp-color-indigo-soft: #1E2C42;
-  --dp-color-on-indigo: #16110E;
-  --dp-color-bata: #EE9A84;
-  --dp-color-bata-soft: #43231C;
-  --dp-color-on-bata: #16110E;
-  --dp-color-line: #3C3029;
-  --dp-color-line-strong: #5A463A;
-  --dp-color-focus: #E0A52B;
+  --dp-color-on-soga-muted: #D6C6B4;
+  --dp-color-on-soga-surface: rgb(245 239 228 / 10%);
+  --dp-color-on-soga-line: rgb(245 239 228 / 11%);
+  --dp-color-on-soga-track: rgb(245 239 228 / 18%);
+  --dp-color-kunyit: #E3A930;
+  --dp-color-kunyit-soft: #2E220F;
+  --dp-color-on-kunyit: #0B0908;
+  --dp-color-on-kunyit-soft: #F5D284;
+  --dp-color-indigo: #8BB6F0;
+  --dp-color-indigo-soft: #132033;
+  --dp-color-on-indigo: #0B0908;
+  --dp-color-bata: #F29982;
+  --dp-color-bata-soft: #2E1612;
+  --dp-color-on-bata: #0B0908;
+  --dp-color-divider: rgb(245 239 228 / 7%);
+  --dp-color-track: #26201C;
+  --dp-color-line: #26201C;
+  --dp-color-line-strong: #3A312B;
+  --dp-color-focus: #E3A930;
   --dp-color-link: #F5EFE4;
   --dp-color-primary-surface: #F5EFE4;
-  --dp-color-primary-text: #211A16;
+  --dp-color-primary-text: #0B0908;
   --dp-color-primary-border: #F5EFE4;
   --dp-color-control-active-bg: #F5EFE4;
-  --dp-color-control-active-text: #211A16;
-  --dp-color-control-active-border: #3B2418;
-  --dp-color-icon-soft: #4A3617;
-  --dp-color-icon-ink: #F5EFE4;
-  --dp-color-overlay: rgb(0 0 0 / 64%);
-  --dp-color-shadow: rgb(0 0 0 / 30%);
-  --dp-shadow-card: 0 1px 0 var(--dp-color-shadow);
-  --dp-shadow-sheet: 0 -8px 30px var(--dp-color-shadow);
-  --dp-shadow-float: 0 0.5rem 1.5rem var(--dp-color-shadow);
-  --dp-scrollbar-track: var(--dp-color-card);
+  --dp-color-control-active-text: #0B0908;
+  --dp-color-control-active-border: transparent;
+  --dp-color-icon-soft: #2E220F;
+  --dp-color-icon-ink: #F5D284;
+  --dp-color-overlay: rgb(0 0 0 / 76%);
+  --dp-color-shadow: rgb(0 0 0 / 50%);
+  --dp-color-inset-shadow: rgb(0 0 0 / 32%);
+  --dp-shadow-card:
+    inset 0 1px 0 rgb(255 245 232 / 5.5%),
+    0 6px 20px -6px rgb(0 0 0 / 52%);
+  --dp-shadow-control:
+    inset 0 1px 0 rgb(255 245 232 / 6.5%),
+    0 4px 14px -4px rgb(0 0 0 / 48%);
+  --dp-shadow-hero:
+    inset 0 1px 0 rgb(227 169 48 / 20%),
+    0 14px 36px -8px rgb(0 0 0 / 68%);
+  --dp-shadow-sheet:
+    inset 0 1px 0 rgb(255 245 232 / 8%),
+    0 -14px 44px rgb(0 0 0 / 72%);
+  --dp-shadow-float:
+    inset 0 1px 0 rgb(255 245 232 / 10%),
+    0 4px 12px rgb(0 0 0 / 54%),
+    0 16px 36px -6px rgb(0 0 0 / 72%);
+  --dp-shadow-sidebar: 4px 0 28px -8px rgb(0 0 0 / 55%);
+  --dp-shadow-inset: inset 0 1px 2px var(--dp-color-inset-shadow);
+  --dp-scrollbar-track: var(--dp-color-paper);
   --dp-scrollbar-thumb: var(--dp-color-line-strong);
   --dp-scrollbar-thumb-hover: var(--dp-color-muted);
 }

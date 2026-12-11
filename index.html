@@ -10,7 +10,7 @@
         try {
           var pref = localStorage.getItem('finz.theme') || 'system';
           var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var bg = dark ? '#16110E' : '#F5EFE4';
+          var bg = dark ? '#0B0908' : '#F5EFE4';
           document.documentElement.style.backgroundColor = bg;
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
           var meta = document.querySelector('meta[name="theme-color"]');

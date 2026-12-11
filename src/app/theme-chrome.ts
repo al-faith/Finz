@@ -6,8 +6,8 @@ export const CHROME_COLORS = {
     dimmed: '#7A736D',
   },
   dark: {
-    normal: '#16110E',
-    dimmed: '#080605',
+    normal: '#0B0908',
+    dimmed: '#040303',
   },
 } as const;
 
