@@ -112,31 +112,45 @@ export function HomeScreen({
 
       <Grid className="fz-home-grid">
         <Stack className="fz-home-main">
-          <Stack as="section" className="fz-balance-card fz-number-card fz-home-balance" gap={2}>
+          <Stack as="section" className="fz-balance-card fz-number-card fz-home-balance" gap={3}>
             <Row className="fz-card-top">
-              <span className="fz-card-label">Saldo tersedia</span>
+              <span className="fz-balance-eyebrow">Saldo tersedia</span>
               <button className="fz-wallet-pill-button" type="button" onClick={onManageWallets}>
                 <Icon name="wallet" size={14} /> {data.wallets.length} dompet
               </button>
             </Row>
-            <Row className="fz-card-figure" align="baseline" gap={2}>
+            <Stack className="fz-balance-hero" gap={2}>
               <p className="fz-card-amount">{formatMoney(balance)}</p>
               {hasSavingsTargets && savings.totalCollected > 0 && (
-                <span className="fz-card-support">Di tabungan {formatMoney(savings.totalCollected)}</span>
+                <span className="fz-balance-savings-pill">
+                  <Icon name="target" size={13} />
+                  <span>Di tabungan</span>
+                  <strong>{formatMoney(savings.totalCollected)}</strong>
+                </span>
               )}
-            </Row>
-            <Row className="fz-card-bottom fz-balance-foot" justify="space-between">
-              <span><i className="fz-dot fz-dot-income" /> Masuk bulan ini <strong className={amountFontClass(balanceIncomeText)}>{balanceIncomeText}</strong></span>
-              <span><i className="fz-dot fz-dot-expense" /> Keluar <strong className={amountFontClass(balanceExpenseText)}>{balanceExpenseText}</strong></span>
-            </Row>
+            </Stack>
+            <Grid className="fz-balance-chambers" gap={2}>
+              <Stack className="fz-balance-chamber fz-balance-chamber-income" gap={1}>
+                <span className="fz-balance-chamber-label">
+                  <Icon name="arrow-down" size={13} /> Masuk bulan ini
+                </span>
+                <strong className={`fz-balance-chamber-value ${amountFontClass(incomeText)}`}>{incomeText}</strong>
+              </Stack>
+              <Stack className="fz-balance-chamber fz-balance-chamber-expense" gap={1}>
+                <span className="fz-balance-chamber-label">
+                  <Icon name="arrow-up" size={13} /> Keluar bulan ini
+                </span>
+                <strong className={`fz-balance-chamber-value ${amountFontClass(expenseText)}`}>{expenseText}</strong>
+              </Stack>
+            </Grid>
           </Stack>
 
-          <Grid className="fz-quick-actions fz-home-quick" gap={2}>
-            <button className="fz-action-card" type="button" onClick={onCatat}>
-              <span className="fz-icon-tile fz-icon-tile-kunyit"><Icon name="plus" size={20} /></span>
+          <Grid className="fz-quick-actions fz-home-quick" gap={3}>
+            <button className="fz-action-card fz-action-card-catat" type="button" onClick={onCatat}>
+              <span className="fz-icon-tile fz-icon-tile-soga"><Icon name="plus" size={20} /></span>
               <span><strong>Catat transaksi</strong><small>Form manual</small></span>
             </button>
-            <button className="fz-action-card" type="button" onClick={() => onNavigate('sen')}>
+            <button className="fz-action-card fz-action-card-sen" type="button" onClick={() => onNavigate('sen')}>
               <img className="fz-sen-action-logo" src="/icons/sen-logo.png?v=1" alt="" width={40} height={40} />
               <span><strong>Tanya Sen</strong><small>Bahas keuanganmu</small></span>
             </button>

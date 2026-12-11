@@ -162,7 +162,7 @@ export function SavingsScreen({
         <div className="fz-savings-layout">
           <Stack as="section" className="fz-savings-summary-card fz-number-card fz-savings-summary-area" gap={3}>
             <Row className="fz-card-top">
-              <span className="fz-card-label">Total di tabungan</span>
+              <span className="fz-balance-eyebrow">Total di tabungan</span>
               <span className="fz-percent-pill">{summary.progress}%</span>
             </Row>
             <Stack gap={1}>
@@ -173,17 +173,17 @@ export function SavingsScreen({
               <span className="fz-card-support">{summary.activeCount} target aktif</span>
             </Stack>
             <Progress value={summary.progress} label={`Total tabungan ${summary.progress}%`} />
-            <Row className="fz-card-bottom fz-savings-hero-foot" align="center" justify="space-between" gap={3}>
-              <Row className="fz-savings-hero-stats" gap={4}>
-                <Stack gap={1}>
-                  <span className="fz-card-label">Sisa target</span>
-                  <strong className="fz-savings-hero-stat">{formatMoney(totalRemaining)}</strong>
-                </Stack>
-                <Stack gap={1}>
-                  <span className="fz-card-label">30 hari terakhir</span>
-                  <strong className="fz-savings-hero-stat">{formatMoney(depositsLast30)}</strong>
-                </Stack>
-              </Row>
+            <Grid className="fz-savings-hero-grid" gap={2}>
+              <Stack className="fz-savings-hero-cell" gap={1}>
+                <span className="fz-card-label">Sisa target</span>
+                <strong className="fz-savings-hero-stat">{formatMoney(totalRemaining)}</strong>
+              </Stack>
+              <Stack className="fz-savings-hero-cell fz-savings-hero-cell-kunyit" gap={1}>
+                <span className="fz-card-label">30 hari terakhir</span>
+                <strong className="fz-savings-hero-stat">{formatMoney(depositsLast30)}</strong>
+              </Stack>
+            </Grid>
+            <Row className="fz-card-bottom fz-savings-hero-foot" align="center" justify="flex-end">
               <button className="fz-summary-action" type="button" onClick={openCreate}>
                 <Icon name="plus" size={16} /> Buat target
               </button>

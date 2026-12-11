@@ -2,8 +2,8 @@ export type ResolvedTheme = 'light' | 'dark';
 
 export const CHROME_COLORS = {
   light: {
-    normal: '#F5EFE4',
-    dimmed: '#7A736D',
+    normal: '#EFE8DC',
+    dimmed: '#767069',
   },
   dark: {
     normal: '#0B0908',

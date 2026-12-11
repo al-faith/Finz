@@ -18,11 +18,18 @@ import { SettingsButton } from '../components/PageHeader';
 import { SenDock } from '../components/SenDock';
 import { Sheet } from '../components/Sheet';
 
-const CAPABILITIES: Array<{ id: string; title: string; copy: string; icon: IconName; route?: AppRoute }> = [
-  { id: 'catat', title: 'Catat transaksi', copy: 'Catat pengeluaran atau pemasukan.', icon: 'plus' },
-  { id: 'tanya', title: 'Tanya keuanganmu', copy: 'Lihat pola dan kebiasaanmu.', icon: 'chart' },
-  { id: 'rencana', title: 'Rencana tabungan', copy: 'Hitung setoran dan proyeksi.', icon: 'target', route: 'savings' },
-  { id: 'ringkasan', title: 'Ringkasan', copy: 'Rangkuman kondisi keuanganmu.', icon: 'note', route: 'home' },
+const CAPABILITIES: Array<{
+  id: string;
+  title: string;
+  copy: string;
+  icon: IconName;
+  tone: 'kunyit' | 'indigo' | 'soga' | 'bata';
+  route?: AppRoute;
+}> = [
+  { id: 'catat', title: 'Catat transaksi', copy: 'Catat pengeluaran atau pemasukan.', icon: 'plus', tone: 'kunyit' },
+  { id: 'tanya', title: 'Tanya keuanganmu', copy: 'Lihat pola dan kebiasaanmu.', icon: 'chart', tone: 'indigo' },
+  { id: 'rencana', title: 'Rencana tabungan', copy: 'Hitung setoran dan proyeksi.', icon: 'target', tone: 'soga', route: 'savings' },
+  { id: 'ringkasan', title: 'Ringkasan', copy: 'Rangkuman kondisi keuanganmu.', icon: 'note', tone: 'bata', route: 'home' },
 ];
 
 interface ExecutedItem {
@@ -583,6 +590,7 @@ export function SenScreen({
                 <button
                   key={item.id}
                   className="fz-capability-card"
+                  data-tone={item.tone}
                   type="button"
                   onClick={() => {
                     if (item.id === 'catat') {

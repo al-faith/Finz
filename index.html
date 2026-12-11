@@ -4,13 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Finz - Asisten Keuangan Pribadi</title>
-    <meta name="theme-color" content="#F5EFE4" />
+    <meta name="theme-color" content="#EFE8DC" />
     <script>
       (function () {
         try {
           var pref = localStorage.getItem('finz.theme') || 'system';
           var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var bg = dark ? '#0B0908' : '#F5EFE4';
+          var bg = dark ? '#0B0908' : '#EFE8DC';
           document.documentElement.style.backgroundColor = bg;
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
           var meta = document.querySelector('meta[name="theme-color"]');

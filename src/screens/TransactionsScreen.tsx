@@ -59,18 +59,23 @@ const STATUS_META: Record<ThriftStatus, { label: string; icon: IconName; copy: s
   },
 };
 
-function comparisonCopy(change: number | null, loading: boolean): string {
-  if (loading) return 'Memuat pembanding bulan lalu...';
-  if (change == null) return 'Belum ada pembanding bulan lalu.';
-  if (change === 0) return 'Pengeluaran sama dengan bulan lalu.';
-  return `Pengeluaran ${change > 0 ? 'naik' : 'turun'} ${Math.abs(change)}% dari bulan lalu.`;
+function formatPercentDelta(change: number): string {
+  return Math.abs(change).toLocaleString('id-ID', { maximumFractionDigits: 1 });
 }
 
-function comparisonIcon(change: number | null): IconName {
-  if (change == null) return 'info';
-  if (change > 0) return 'arrow-up';
-  if (change < 0) return 'arrow-down';
-  return 'check';
+function comparisonCopy(change: number | null, loading: boolean): string {
+  if (loading) return 'Memuat pembanding bulan lalu...';
+  if (change == null) return 'Belum ada data bulan lalu untuk dibandingkan.';
+  if (change === 0) return 'Pengeluaran sama dengan bulan lalu.';
+  return `Pengeluaran ${change > 0 ? 'naik' : 'turun'} ${formatPercentDelta(change)}% dari bulan lalu.`;
+}
+
+function comparisonBadge(change: number | null): { tone: 'good' | 'warn' | 'neutral'; icon: IconName; label: string } | null {
+  if (change == null) return null;
+  if (change === 0) return { tone: 'neutral', icon: 'check', label: 'Sama dgn bln lalu' };
+  const pct = formatPercentDelta(change);
+  if (change < 0) return { tone: 'good', icon: 'arrow-down', label: `${pct}% vs bln lalu` };
+  return { tone: 'warn', icon: 'arrow-up', label: `+${pct}% vs bln lalu` };
 }
 
 function dayLabel(date: string, today: string): string {
@@ -126,6 +131,7 @@ export function TransactionsScreen({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [activeBucketKey, setActiveBucketKey] = useState<string | null>(null);
+  const [statusInfoOpen, setStatusInfoOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   const [range, setRange] = useState<{ from: string; to: string; entry: MonthTransactions } | null>(() => {
@@ -169,6 +175,7 @@ export function TransactionsScreen({
     setVisibleCount(PAGE_SIZE);
     setFilter('all');
     setActiveBucketKey(null);
+    setStatusInfoOpen(false);
   }, [period.from, period.to]);
 
   const periodOverlapsCurrentMonth =
@@ -273,6 +280,7 @@ export function TransactionsScreen({
     ? compareMonths(report, previousReport)
     : null;
   const previousLoading = Boolean(previousMonth) && previous == null && !previousFailed;
+  const trendBadge = period.mode === 'bulan' ? comparisonBadge(comparison?.expense ?? null) : null;
   const status = report ? thriftStatus(report) : 'belum-cukup-data';
   const statusMeta = STATUS_META[status];
   const buckets = report ? bucketize(historyItems, period.from, period.to, period.granularity) : [];
@@ -451,39 +459,60 @@ export function TransactionsScreen({
       {report && rangeEntry && !isEmpty && (
         <div className="fz-history-layout">
           <Grid className="fz-history-stats" gap={3}>
-            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-              <Row className="fz-card-top"><span className="fz-card-label">Pemasukan</span></Row>
+            <Stack as="section" className="fz-stat-card fz-stat-card-income fz-number-card" gap={2}>
+              <Row className="fz-card-top">
+                <span className="fz-stat-label"><i className="fz-stat-dot fz-stat-dot-income" /> Pemasukan</span>
+              </Row>
               <strong className={`fz-card-amount fz-amount-income ${amountFontClass(incomeText)}`}>{incomeText}</strong>
             </Stack>
-            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-              <Row className="fz-card-top"><span className="fz-card-label">Pengeluaran</span></Row>
+            <Stack as="section" className="fz-stat-card fz-stat-card-expense fz-number-card" gap={2}>
+              <Row className="fz-card-top">
+                <span className="fz-stat-label"><i className="fz-stat-dot fz-stat-dot-expense" /> Pengeluaran</span>
+              </Row>
               <strong className={`fz-card-amount fz-amount-expense ${amountFontClass(expenseText)}`}>{expenseText}</strong>
             </Stack>
             <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-              <Row className="fz-card-top"><span className="fz-card-label">Selisih</span></Row>
+              <Row className="fz-card-top"><span className="fz-stat-label">Selisih</span></Row>
               <strong className={`fz-card-amount ${amountFontClass(differenceText)}`}>{differenceText}</strong>
             </Stack>
-            <Stack as="section" className="fz-stat-card fz-number-card" gap={2}>
-              <Row className="fz-card-top"><span className="fz-card-label">Tingkat tabungan</span></Row>
+            <Stack as="section" className="fz-stat-card fz-stat-card-savings fz-number-card" gap={2}>
+              <Row className="fz-card-top">
+                <span className="fz-stat-label"><i className="fz-stat-dot fz-stat-dot-savings" /> Tingkat tabungan</span>
+              </Row>
               <strong className={`fz-card-amount ${amountFontClass(savingsRateText)}`}>{savingsRateText}</strong>
             </Stack>
           </Grid>
 
           <Stack as="section" className="fz-card fz-history-status-line" gap={2}>
-            <Row className="fz-history-status-line-row" align="flex-start" gap={3}>
-              <span className="fz-status-chip" data-status={status}>
-                <Icon name={statusMeta.icon} size={16} />
-                {statusMeta.label}
-              </span>
-              {period.mode === 'bulan' ? (
-                <Row className="fz-history-compare" align="flex-start" gap={2}>
-                  <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
-                  <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
-                </Row>
-              ) : (
-                <p className="fz-history-status-copy">{statusMeta.copy}</p>
-              )}
+            <Row className="fz-history-status-line-row" align="center" justify="space-between" gap={2}>
+              <Row className="fz-history-status-pills" align="center" gap={2}>
+                <span className="fz-status-chip" data-status={status}>
+                  <Icon name={statusMeta.icon} size={15} />
+                  {statusMeta.label}
+                </span>
+                {trendBadge && (
+                  <span className="fz-trend-pill" data-tone={trendBadge.tone}>
+                    <Icon name={trendBadge.icon} size={13} />
+                    {trendBadge.label}
+                  </span>
+                )}
+              </Row>
+              <button
+                className="fz-info-dot-btn"
+                type="button"
+                aria-label="Info status periode"
+                aria-expanded={statusInfoOpen}
+                onClick={() => setStatusInfoOpen((open) => !open)}
+              >
+                <Icon name="info" size={16} />
+              </button>
             </Row>
+            {statusInfoOpen && (
+              <p className="fz-history-status-detail">
+                {statusMeta.copy}
+                {period.mode === 'bulan' ? ` ${comparisonCopy(comparison?.expense ?? null, previousLoading)}` : ''}
+              </p>
+            )}
           </Stack>
 
           {!report.complete && (
@@ -510,13 +539,39 @@ export function TransactionsScreen({
           </Stack>
 
           <Stack as="section" className="fz-card fz-history-thrift" gap={4}>
-            <h2 className="fz-card-title">Keborosan</h2>
-            <span className="fz-status-chip" data-status={status}>
-              <Icon name={statusMeta.icon} size={16} />
-              {statusMeta.label}
-            </span>
+            <Row className="fz-card-top" justify="space-between" gap={2}>
+              <h2 className="fz-card-title">Keborosan</h2>
+              {period.mode === 'bulan' && !trendBadge && (
+                <button
+                  className="fz-info-dot-btn"
+                  type="button"
+                  aria-label="Info pembanding bulan lalu"
+                  aria-expanded={statusInfoOpen}
+                  onClick={() => setStatusInfoOpen((open) => !open)}
+                >
+                  <Icon name="info" size={16} />
+                </button>
+              )}
+            </Row>
+            <Row className="fz-history-status-pills" align="center" gap={2}>
+              <span className="fz-status-chip" data-status={status}>
+                <Icon name={statusMeta.icon} size={15} />
+                {statusMeta.label}
+              </span>
+              {trendBadge && (
+                <span className="fz-trend-pill" data-tone={trendBadge.tone}>
+                  <Icon name={trendBadge.icon} size={13} />
+                  {trendBadge.label}
+                </span>
+              )}
+            </Row>
             <p className="fz-history-thrift-copy">{statusMeta.copy}</p>
             <p className="fz-card-meta">Hemat bila minimal 20% pemasukan tersisa.</p>
+            {statusInfoOpen && period.mode === 'bulan' && !trendBadge && (
+              <p className="fz-history-status-detail">
+                {comparisonCopy(comparison?.expense ?? null, previousLoading)}
+              </p>
+            )}
             {report.biggestExpense ? (
               <Stack className="fz-history-biggest" gap={1}>
                 <span className="fz-card-label">Pengeluaran terbesar</span>
@@ -525,12 +580,6 @@ export function TransactionsScreen({
               </Stack>
             ) : (
               <p className="fz-empty-copy">Belum ada pengeluaran di periode ini.</p>
-            )}
-            {period.mode === 'bulan' && (
-              <Row className="fz-history-compare" align="flex-start" gap={2}>
-                <span className="fz-history-compare-icon"><Icon name={comparisonIcon(comparison?.expense ?? null)} size={16} /></span>
-                <p>{comparisonCopy(comparison?.expense ?? null, previousLoading)}</p>
-              </Row>
             )}
           </Stack>
 

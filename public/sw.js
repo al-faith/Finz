@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finz-shell-v10';
+const CACHE_NAME = 'finz-shell-v11';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest?v=4',
